@@ -2,17 +2,30 @@
 (cli/internal/services/planner.go: BuildUpdateRequest, applyOptionsDiff, the participants and the empty-plan
 checks)."""
 import json
+from collections import defaultdict
 from dataclasses import dataclass, field
 from uuid import UUID
 
 from argus.backend.models.plan import ArgusReleasePlan
 from argus.backend.models.web import ArgusGroup, ArgusTest, User
+from argus.backend.service.chat.entity import ChatEntity
 from argus.backend.service.chat.history import as_utc
-from argus.backend.service.chat.resolve import Scope, TestReferenceError
+from argus.backend.service.chat.resolve import Scope, TestReferenceError, load_scope
 from argus.backend.service.planner_service import PlanDiffPayload
+from argus.backend.service.release_summary import ReleaseSummaryService
 from argus.backend.util.common import select_rows
+from argus.common.versions import parse_version
 
 OWNER_REFERENCES = {"$owner", "owner"}
+STATUS_GROUPS = {
+    "failed": {"failed", "test_error", "error"},
+    "passed": {"passed"},
+    "aborted": {"aborted"},
+    "in_progress": {"created", "running"},
+}
+NOT_RUN = "not_run"
+KNOWN_VERSION_LIMIT = 15
+STATES = ("passed", "failed", "aborted", "in_progress", NOT_RUN)
 
 
 @dataclass(slots=True)
@@ -55,6 +68,88 @@ def plan_labels(plan: ArgusReleasePlan, scope: Scope) -> dict:
             labels.setdefault(label, []).append(entity)
     return {"plan": plan.name, "key": plan.key,
             "labels": [{"label": label, "entities": entities} for label, entities in sorted(labels.items())]}
+
+
+def state_of(status: str | None) -> str:
+    return next((state for state, statuses in STATUS_GROUPS.items() if status in statuses), NOT_RUN)
+
+
+def plan_tests(scope: Scope, plan: ArgusReleasePlan, labels: list[str] | None = None,
+               match_all: bool = False) -> list[ArgusTest]:
+    """The enabled tests of the plan, a group standing for its enabled tests. With labels, only the tests that
+    carry them, on the test or on its group; matching ignores case."""
+    options = plan_options(plan)
+    planned_groups = set(plan.groups)
+    selected: dict[UUID, ArgusTest] = {}
+    for test in scope.tests:
+        group = scope.groups.get(test.group_id)
+        if not test.enabled or (group is not None and not group.enabled):
+            continue
+        if test.id in plan.tests or test.group_id in planned_groups:
+            selected[test.id] = test
+    if labels:
+        wanted = {label.lower() for label in labels}
+
+        def carried(test: ArgusTest) -> set[str]:
+            return {label.lower() for entity_id in (test.id, test.group_id)
+                    for label in options.get(str(entity_id), {}).get("labels", [])}
+
+        selected = {test_id: test for test_id, test in selected.items()
+                    if (wanted <= carried(test) if match_all else wanted & carried(test))}
+        if not selected:
+            available = sorted({label for option in options.values() for label in option.get("labels", [])})
+            raise TestReferenceError(f"No test of the plan {plan.name} carries {', '.join(labels)}; "
+                                     f"its labels are: {', '.join(available) or 'none'}")
+    return sorted(selected.values(), key=scope.label)
+
+
+def plan_version(plan: ArgusReleasePlan, version: str | None) -> str:
+    if version := version or plan.target_version:
+        parsed = parse_version(version)
+        return str(parsed) if parsed else version
+    raise TestReferenceError(f"Name a version: the plan {plan.name} has no target version")
+
+
+async def entity_summaries(entity: ChatEntity, scope: Scope | None = None, wait: bool = False,
+                           only: set[UUID] | None = None) -> list[dict]:
+    """The release summaries of the chat, narrowed to the tests of only when given."""
+    service = ReleaseSummaryService()
+    if entity.test_ids is None and only is None:
+        return [await service.get(release_id, wait=wait) for release_id in entity.release_ids]
+    scope = scope or await load_scope(entity)
+    by_release: dict[UUID, set[UUID]] = defaultdict(set)
+    for test in scope.tests:
+        if only is None or test.id in only:
+            by_release[test.release_id].add(test.id)
+    return [await service.get(release_id, test_ids, wait=wait) for release_id, test_ids in by_release.items()]
+
+
+async def plan_states(entity: ChatEntity, scope: Scope, tests: list[ArgusTest],
+                      version: str) -> tuple[dict[UUID, dict | None], bool]:
+    """Each test's entry in the release summary of the version, None when the version has none, and whether a
+    summary came back stale."""
+    entries: dict[str, dict] = {}
+    known: list[str] = []
+    found = False
+    stale = False
+    for summary in await entity_summaries(entity, scope, wait=True, only={test.id for test in tests}):
+        stale = stale or bool(summary.get("stale"))
+        for family in summary["families"]:
+            for summary_version in family["versions"]:
+                known.append(summary_version["version"])
+                if summary_version["version"] == version:
+                    found = True
+                    entries.update({entry["test_id"]: entry for entry in summary_version["tests"]})
+    if not found:
+        listed = ", ".join(sorted(set(known), key=version_key, reverse=True)[:KNOWN_VERSION_LIMIT]) or "none"
+        raise TestReferenceError(f"The release summary has no version {version}; its versions are: {listed}. "
+                                 f"For a version nothing ran on yet, start the tests without only")
+    return {test.id: entries.get(str(test.id)) for test in tests}, stale
+
+
+def version_key(version: str) -> tuple:
+    parsed = parse_version(version)
+    return (1, parsed.sort_key()) if parsed else (0, version)
 
 
 def entity_reference(scope: Scope, reference: str) -> ArgusTest | ArgusGroup:

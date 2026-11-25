@@ -19,7 +19,8 @@ the documentation.
   payloads.
 - A start still needs a user's confirmation, or Auto mode for the asker's own
   question.
-- The plan start keeps its limit of 50 tests.
+- The plan start takes any number of tests, as on master; only `execute_tests`
+  has a limit of 50.
 - The state of a test on a version is the one the release summary gives, so
   the chat, the summary and the dashboard agree.
 - A picked example never sends a question on its own.
@@ -30,9 +31,9 @@ the documentation.
 
 One selection serves the start, the progress and the filters. A test is
 selected when it is enabled and in an enabled group, and when the plan holds
-it directly or through its group. With labels, the test or its group must
-carry one of them, or all of them with `match_all`. Labels match ignoring
-case. With `only`, the test's state on the version must be one of the listed
+it directly or through its group. With labels, the labels of the test and
+of its group together must hold one of them, or all of them with
+`match_all`. Labels match ignoring case. With `only`, the test's state on the version must be one of the listed
 states.
 
 ```mermaid
@@ -113,6 +114,7 @@ one is stale, so a run that just finished counts.
 |---|---|
 | No version given and the plan has no target version | The tool answers that it needs a version |
 | No test matches the labels | The tool lists the plan's labels, as today |
+| The release summary has no such version | The tool lists the summary's versions and proposes nothing; for a version nothing ran on yet, the model starts without `only` |
 | `only` leaves no test | The tool gives the counts per state and proposes nothing |
 | Labels given without a plan to a read tool | The tool asks for the plan |
 | The summary cannot be recomputed | The stored summary is used, marked stale in the result |
@@ -205,4 +207,11 @@ entity whose last label is removed goes in `options_remove`.
 - The dashboard's label filter offers every plan of the dashboard's
   releases, completed plans included. (spec)
 - Labels are free text, trimmed. The editor refuses an empty label and a
-  second copy of a label on the same item, ignoring case. (spec)
+  second copy of a label on the same item, ignoring case. Case variants of a
+  label count as one label. (spec)
+- A version the release summary does not have is refused rather than read as
+  "nothing ran", so a wrong version cannot rerun passed tests. (review)
+- The plan start's version selects tests only. Each test starts with the
+  parameters of its last build, and the model sets `scylla_version` to run
+  on a version: not every job takes one, and the start checks the value as
+  for any override. (review)
