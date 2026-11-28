@@ -2213,10 +2213,10 @@ uri-js@^4.2.2:
   dependencies:
     punycode "^2.1.0"
 
-url-slug@^4.0.1:
-  version "4.0.1"
-  resolved "https://registry.yarnpkg.com/url-slug/-/url-slug-4.0.1.tgz#e6c52589d671598339fe97a32edc415687a3489a"
-  integrity sha512-OkHgffjR6bce7jNTp5BUDBhg2IcnqSAi9DEhLH8Rhxrq84uPBMbHFzvOxniEIRpSSGBcG13LhrtNR5XzUdztfQ==
+url-slug@^5.0.0:
+  version "5.2.0"
+  resolved "https://registry.yarnpkg.com/url-slug/-/url-slug-5.2.0.tgz#c5d3fa671491ac36ba29f690504a199412ccdaf6"
+  integrity sha512-1UXiyl5RBSXcz+QfFzULUNv+mjJRAaOg77x8sAmStdnLT5ylxyd4naoNhBj0RrMIEh/XsLXBbYOLZysfeyiXEA==
 
 util-deprecate@^1.0.2:
   version "1.0.2"
