@@ -62,8 +62,8 @@ version.
 
 ### Consistent Reviews
 The `qatools-sdlc` plugin holds the review policy, and `/qatools-sdlc:review`
-runs it. It applies to every pull request. `review-findings.md` holds the
-checks that shape a finding in this repository.
+runs it. It applies to every pull request. `docs/REVIEW.md` holds the checks
+of this repository and the rules that shape a finding.
 
 ### Non-Blocking Review Feedback
 Merge working code. Track the remaining comments as a follow-up Jira issue and

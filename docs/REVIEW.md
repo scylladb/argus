@@ -1,16 +1,26 @@
-## Review Findings
+# Review policy of argus
 
-The `qatools-sdlc` plugin holds the review policy and its three passes. This
-standard holds the rules that shape a finding in this repository.
+These checks add to the shared review policy of the qatools-sdlc plugin. A
+review runs the checks of each pass of the shared policy, then the checks
+under the same pass below. The rules under Findings apply to every finding.
+
+## Pass 1 — Bugs and logic
+
+## Pass 2 — Security
+
+## Pass 3 — Compliance against the spec
+
+## Findings
 
 ### Scope
+
 The diff is the review boundary. Report a finding on a line the pull request
 changes. A problem in unchanged code is a separate task.
 
-Report the highest-confidence findings, up to five. Group the small ones into
-one comment. A review of twenty minor findings hides the one that matters.
+Report the highest-confidence findings, up to five.
 
-### Before You Report a Finding
+### Before you report a finding
+
 Each check below removes a class of false report seen in this repository. Drop
 the finding when a check fails.
 
@@ -31,12 +41,12 @@ the finding when a check fails.
    already found.
 6. **Leave migration code alone.** A fallback or a dual path inside a
    migration is deliberate.
+7. **Apply the frontend standards.** `standards/frontend/components.md` states
+   the Svelte 5 rune semantics, and `standards/frontend/css.md` states the
+   self-contained color pair. Apply both before you report a frontend finding.
 
-`frontend/components.md` states the Svelte 5 rune semantics, and
-`frontend/css.md` states the self-contained color pair. Apply both before you
-report a frontend finding.
+### A pull request without a task
 
-### A Pull Request Without a Task
 A pull request that predates the flow carries no `tasks/<KEY>/`. Record the
 outcome `not applicable — no task spec` for pass 3 and check the standards
 only. Do not ask the author to write a spec for work that is already open.
