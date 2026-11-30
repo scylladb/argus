@@ -57,7 +57,7 @@ the troubleshooting steps, see `docs/dev-setup.md`.
 |---|---|
 | Everything | `docs/INDEX.md` |
 | Development flow and task artifacts | The `qatools-sdlc` plugin: `/qatools-sdlc:intent`, `spec`, `rca`, `plan` |
-| Pull request review | `/qatools-sdlc:review` and `docs/standards/global/review-findings.md` |
+| Pull request review | `/qatools-sdlc:review` and `docs/REVIEW.md` |
 | Coding style, conventions, errors, validation | `docs/standards/global/` |
 | Routers, models, queries, schema changes | `docs/standards/backend/` |
 | Svelte 5 components, CSS, layout | `docs/standards/frontend/` |
