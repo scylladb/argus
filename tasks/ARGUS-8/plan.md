@@ -205,12 +205,13 @@ in `create_context`, which is async; `default_options()` is not, and loses its
   4. this script again
 - `legacy_rows(run_id)`: paged raw CQL `SELECT id, packages FROM {ks}.sct_test_run`,
   with `WHERE id = %s` for one run, served by the existing index on `id`.
-- Keep the first entry per name. Build `SCTPackage.model_construct(...)` for
+- Keep the last entry per name. Build `SCTPackage.model_construct(...)` for
   each.
-- Add the rows to a 64 KB unlogged batch, the `FinishedRowBatch` pattern of
-  `migration_2026-10-19_copy_nemesis_to_v2.py`, copied, not imported.
-- Count runs, rows, batches and failures. Log progress every 5000 runs and a
-  summary at the end.
+- Write each row with `insert()`, `INSERT ... IF NOT EXISTS`, one statement per
+  row: a conditional batch is all-or-nothing, so one existing name would drop
+  the others. Copy `RUNS_IN_FLIGHT` (64) runs at a time.
+- Count runs, inserted rows, rows already present and failures. Log progress
+  every 5000 runs and a summary at the end. Exit 1 when a row failed.
 - No unit test. No migration script has one. Task 5 checks it on the dev
   cluster.
 
