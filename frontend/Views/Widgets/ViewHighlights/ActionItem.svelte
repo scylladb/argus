@@ -90,7 +90,7 @@
             <div class="d-flex align-items-center">
                 <small class="text-muted me-2">{action.createdAt.toLocaleDateString("en-CA")}</small>
                 <div class="select-width ">
-                    <AssigneeSelector {assignee_id} onselect={handleAssignee} disabled={isArchived} onclear={handleAssignee}/>
+                    <AssigneeSelector {assignee_id} onselect={handleAssignee} disabled={isArchived} onclear={() => handleAssignee(undefined)}/>
                 </div>
                 <button class="btn btn-sm btn-outline-secondary mx-1" onclick={toggleComments}>
                     <Fa icon={faComment}/>
