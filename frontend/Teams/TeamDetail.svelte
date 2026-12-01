@@ -240,9 +240,11 @@
                     placeholder="Members"
                     bind:value={newMembers}
                 >
-                    <div slot="item" let:item let:index>
-                        <User {item} />
-                    </div>
+                    {#snippet item({ item })}
+                        <div>
+                            <User {item} />
+                        </div>
+                    {/snippet}
                 </Select>
             </div>
             <div class="modal-footer">

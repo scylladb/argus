@@ -66,8 +66,8 @@
     let currentAssignee = $state("unassigned");
 
 
-    const handleAssign = async function (event) {
-        let new_assignee = event.detail.value;
+    const handleAssign = async function (selected) {
+        let new_assignee = selected.value;
         new_assignee = Object.values(userSelect).find(
             (user) => user.value == new_assignee
         );
@@ -152,11 +152,13 @@
                             hideEmptyState={true}
                             clearable={false}
                             searchable={true}
-                            on:select={handleAssign}
+                            onselect={handleAssign}
                         >
-                            <div slot="item" let:item let:index>
-                                <User {item} />
-                            </div>
+                            {#snippet item({ item })}
+                                <div>
+                                    <User {item} />
+                                </div>
+                            {/snippet}
                         </Select>
                     </div>
                 </div>

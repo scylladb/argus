@@ -669,11 +669,11 @@
                                     --item-line-height="auto"
                                     value={imageId ? { label: imageId, value: imageId} : undefined}
                                     items={images}
-                                    on:select={e => {
-                                        imageId = e.detail.value;
+                                    onselect={(selected) => {
+                                        imageId = selected.value;
                                         fetchStats(true);
                                     }}
-                                    on:clear={() => {
+                                    onclear={() => {
                                         imageId = undefined;
                                         fetchStats(true);
                                     }}
@@ -696,8 +696,8 @@
                                     --item-height="auto"
                                     --item-line-height="auto"
                                     value={loadOptionValue(FILTER_STACK, "backend")}
-                                    on:select={e => FILTER_STACK.backend.state = e.detail.value}
-                                    on:clear={() => FILTER_STACK.backend.state = undefined}
+                                    onselect={(selected) => FILTER_STACK.backend.state = selected.value}
+                                    onclear={() => FILTER_STACK.backend.state = undefined}
                                     placeholder="Backend"
                                     items={FILTER_STACK.backend.options.map(id => { return { label: id, value: id};})}
                                     hideEmptyState={true}

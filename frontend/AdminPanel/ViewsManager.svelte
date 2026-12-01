@@ -299,8 +299,7 @@
         testSearcherValue = undefined;
     };
 
-    const handleItemSelect = function(e) {
-        const item = e.detail;
+    const handleItemSelect = function(item) {
         if (item.id == ADD_ALL_ID) return handleAllItemSelect();
         newView.items = [...newView.items, {
             name: item.pretty_name || item.name,
@@ -447,16 +446,20 @@
                         label="name"
                         itemId="id"
                         loadOptions={testLookup}
-                        on:select={handleItemSelect}
+                        onselect={handleItemSelect}
                     >
-                        <div slot="empty">
-                            <div class="p-2 text-muted text-center">
-                                Type to search. Can be: Test name, Release name, Group name.
+                        {#snippet empty()}
+                            <div>
+                                <div class="p-2 text-muted text-center">
+                                    Type to search. Can be: Test name, Release name, Group name.
+                                </div>
                             </div>
-                        </div>
-                        <div slot="item" let:item let:index>
-                            <ViewSelectItem {item} />
-                        </div>
+                        {/snippet}
+                        {#snippet item({ item })}
+                            <div>
+                                <ViewSelectItem {item} />
+                            </div>
+                        {/snippet}
                     </Select>
                 </div>
                 <select class="form-select mb-2" size=10 multiple bind:value={selectedItems}>

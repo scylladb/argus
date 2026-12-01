@@ -126,12 +126,14 @@
                     value={asOption(row.name)}
                     placeholder="Parameter name"
                     loadOptions={nameLookup}
-                    on:select={(e) => handleNameSelect(index, e.detail.value)}
-                    on:clear={() => handleNameClear(index)}
+                    onselect={(selected) => handleNameSelect(index, selected.value)}
+                    onclear={() => handleNameClear(index)}
                 >
-                    <div slot="empty">
-                        <div class="p-2 text-muted text-center">Type to search parameter names.</div>
-                    </div>
+                    {#snippet empty()}
+                        <div>
+                            <div class="p-2 text-muted text-center">Type to search parameter names.</div>
+                        </div>
+                    {/snippet}
                 </Select>
             </div>
             <span class="input-group-text param-equals">=</span>
@@ -148,12 +150,14 @@
                             disabled={!row.name}
                             placeholder={row.name ? "Value" : "Pick a parameter first"}
                             loadOptions={valueLookup(row.name)}
-                            on:select={(e) => handleValueSelect(index, e.detail.value)}
-                            on:clear={() => handleValueSelect(index, "")}
+                            onselect={(selected) => handleValueSelect(index, selected.value)}
+                            onclear={() => handleValueSelect(index, "")}
                         >
-                            <div slot="empty">
-                                <div class="p-2 text-muted text-center">Type a value prefix to search.</div>
-                            </div>
+                            {#snippet empty()}
+                                <div>
+                                    <div class="p-2 text-muted text-center">Type a value prefix to search.</div>
+                                </div>
+                            {/snippet}
                         </Select>
                     {/key}
                 {/if}

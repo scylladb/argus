@@ -13,11 +13,11 @@
         users = $userList;
     });
 
-    const handleFilter = function(e) {
-        dispatch("selected", e.detail);
+    const handleFilter = function(user) {
+        dispatch("selected", user);
     };
 
-    const handleClear = function(e) {
+    const handleClear = function() {
         dispatch("selected", undefined);
     };
 </script>
@@ -35,11 +35,13 @@
         hideEmptyState={true}
         clearable={true}
         searchable={true}
-        on:select={handleFilter}
-        on:clear={handleClear}
+        onselect={handleFilter}
+        onclear={handleClear}
     >
-        <div slot="item" let:item let:index>
-            <User {item} />
-        </div>
+        {#snippet item({ item })}
+            <div>
+                <User {item} />
+            </div>
+        {/snippet}
     </Select>
 </div>

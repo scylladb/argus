@@ -28,8 +28,8 @@
             });
     };
 
-    const handleMention = function (e) {
-        dispatch("mentionUser", users[e.detail.value]);
+    const handleMention = function (user) {
+        dispatch("mentionUser", users[user.value]);
     };
 
     const handleKeypress = function(e) {
@@ -57,11 +57,13 @@
             items={prepareUsers(users)}
             itemFilter={filterUser}
             placeholder="@..."
-            on:select={handleMention}
+            onselect={handleMention}
         >
-            <div slot="item" let:item let:index>
-                <User {item} />
-            </div>
+            {#snippet item({ item })}
+                <div>
+                    <User {item} />
+                </div>
+            {/snippet}
         </Select>
     </div>
     <button
