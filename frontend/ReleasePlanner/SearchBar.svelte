@@ -63,8 +63,7 @@
         testSearcherValue = undefined;
     };
 
-    const handleItemSelect = function(e) {
-        const item = e.detail;
+    const handleItemSelect = function(item) {
         if (item.id == ADD_ALL_ID) return handleAllItemSelect();
         items = [...items, {
             name: item.pretty_name || item.name,
@@ -102,16 +101,20 @@
         label="name"
         itemId="id"
         loadOptions={testLookup}
-        on:select={handleItemSelect}
+        onselect={handleItemSelect}
     >
-        <div slot="empty">
-            <div class="p-2 text-muted text-center">
-                Examples: "release:5.4 artifacts" (any test or group inside 5.4 named artifacts), "group:artifacts centos release:5.3" (tests that contain centos substring inside 5.3 in the artifacts groups), "&lt;test_uuid&gt;" (specific test run id)
+        {#snippet empty()}
+            <div>
+                <div class="p-2 text-muted text-center">
+                    Examples: "release:5.4 artifacts" (any test or group inside 5.4 named artifacts), "group:artifacts centos release:5.3" (tests that contain centos substring inside 5.3 in the artifacts groups), "&lt;test_uuid&gt;" (specific test run id)
+                </div>
             </div>
-        </div>
-        <div slot="item" let:item let:index>
-            <ViewSelectItem {item} />
-        </div>
+        {/snippet}
+        {#snippet item({ item })}
+            <div>
+                <ViewSelectItem {item} />
+            </div>
+        {/snippet}
     </Select>
 </div>
 

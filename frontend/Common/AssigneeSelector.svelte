@@ -10,9 +10,11 @@
     interface Props {
         assignee_id: any;
         disabled?: boolean;
+        onselect?: (item: any) => void;
+        onclear?: (item: any) => void;
     }
 
-    let { assignee_id, disabled = false }: Props = $props();
+    let { assignee_id, disabled = false, onselect, onclear }: Props = $props();
     let users = $state({});
     run(() => {
         users = $userList;
@@ -53,7 +55,7 @@
         value={selectedAssignee}
         itemFilter={filterUser}
         placeholder="@..."
-        on:select
-        on:clear
+        {onselect}
+        {onclear}
         isDisabled={disabled}
 />

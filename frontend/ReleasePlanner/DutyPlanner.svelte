@@ -208,9 +208,7 @@
         if (selectedGroups.findIndex(val => val.value == data.group.id) == -1) {
             selectedGroups.push({ label: data.group.pretty_name || data.group.name, value: data.group.id });
             selectedGroups = selectedGroups;
-            handleGroupSelect({
-                detail: selectedGroups
-            });
+            handleGroupSelect(selectedGroups);
         }
     };
 
@@ -218,27 +216,25 @@
         let selected = e?.detail?.selected ?? [];
         console.log(selected);
         selectedGroups = selectedGroups?.filter(group => selected.includes(group.value)) ?? [];
-        handleGroupSelect({
-            detail: selectedGroups
-        });
+        handleGroupSelect(selectedGroups);
     };
 
-    const handleTestSelect = function (e) {
+    const handleTestSelect = function (selected) {
         newSchedule.tests =
-            e.detail?.map((val) => {
+            selected?.map((val) => {
                 return val.value;
             }) ?? [];
         newSchedule = newSchedule;
     };
-    const handleGroupSelect = function (e) {
+    const handleGroupSelect = function (selected) {
         newSchedule.groups =
-            e.detail?.map((val) => {
+            selected?.map((val) => {
                 return val.value;
             }) ?? [];
         newSchedule = newSchedule;
     };
-    const handleAssigneeSelect = function (e) {
-        newSchedule.assignees = [e.detail.value];
+    const handleAssigneeSelect = function (assignee) {
+        newSchedule.assignees = [assignee.value];
         newSchedule = newSchedule;
     };
 
@@ -302,7 +298,7 @@
                                 items={extractGroups(releaseData)}
                                 multiple={true}
                                 placeholder="Select groups"
-                                on:select={handleGroupSelect}
+                                onchange={handleGroupSelect}
                                 bind:value={selectedGroups}
                             />
                         </div>
@@ -313,7 +309,7 @@
                                 multiple={true}
                                 placeholder="Select tests"
                                 bind:value={selectedTests}
-                                on:select={handleTestSelect}
+                                onchange={handleTestSelect}
                             />
                         </div>
                     </div>
@@ -335,11 +331,13 @@
                                 items={prepareUsers(users)}
                                 itemFilter={filterUser}
                                 placeholder="Select assignee"
-                                on:select={handleAssigneeSelect}
+                                onselect={handleAssigneeSelect}
                             >
-                                <div slot="item" let:item let:index>
-                                    <User {item} />
-                                </div>
+                                {#snippet item({ item })}
+                                    <div>
+                                        <User {item} />
+                                    </div>
+                                {/snippet}
                             </Select>
                         </div>
                     </div>

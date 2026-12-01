@@ -213,7 +213,7 @@
     {#if groupState == "groupsReady"}
         <div class="mb-2">
             <label for="" class="form-label">Target group</label>
-            <Select items={itemizeGroupsForSelect(groups)} on:select={(e) => group = e.detail.value}/>
+            <Select items={itemizeGroupsForSelect(groups)} onselect={(selected) => group = selected.value}/>
             <div class="form-text">Specify Argus Group to store the new test in. [] denotes mapped Jenkins path.</div>
         </div>
     {:else}

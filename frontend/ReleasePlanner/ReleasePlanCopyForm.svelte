@@ -207,15 +207,17 @@
                 --item-line-height="auto"
                 inputAttributes={{ class: "form-control" }}
                 value={users.find(u => u.id == plan.owner)}
-                on:select={(e) => copy.owner = e.detail.id}
+                onselect={(selected) => copy.owner = selected.id}
                 items={users}
                 itemFilter={filterUser}
                 label="username"
                 itemId="id"
             >
-                <div slot="item" let:item let:index>
-                    <User {item} />
-                </div>
+                {#snippet item({ item })}
+                    <div>
+                        <User {item} />
+                    </div>
+                {/snippet}
             </Select>
         </div>
     </div>

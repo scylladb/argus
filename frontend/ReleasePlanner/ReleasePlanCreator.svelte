@@ -392,8 +392,7 @@
         testSearcherValue = undefined;
     };
 
-    const handleItemSelect = function(e) {
-        const item = e.detail;
+    const handleItemSelect = function(item) {
         if (item.id == ADD_ALL_ID) return handleAllItemSelect();
         items = [...items, {
             name: item.pretty_name || item.name,
@@ -539,15 +538,17 @@
                 --item-height="auto"
                 --item-line-height="auto"
                 value={users.find(u => u.id == plan.owner)}
-                on:select={(e) => plan.owner = e.detail.id}
+                onselect={(selected) => plan.owner = selected.id}
                 items={users}
                 itemFilter={filterUser}
                 label="username"
                 itemId="id"
             >
-                <div slot="item" let:item let:index>
-                    <User {item} />
-                </div>
+                {#snippet item({ item })}
+                    <div>
+                        <User {item} />
+                    </div>
+                {/snippet}
             </Select>
         </div>
     </div>
@@ -589,9 +590,11 @@
                 label="username"
                 itemId="id"
             >
-                <div slot="item" let:item let:index>
-                    <User {item} />
-                </div>
+                {#snippet item({ item })}
+                    <div>
+                        <User {item} />
+                    </div>
+                {/snippet}
             </Select>
         </div>
     </div>
@@ -600,14 +603,16 @@
         <div class="flex-fill">
             <Select
                 value={views.find(p => p.id == plan.view_id)}
-                on:select={(e) => plan.view_id = e.detail.id}
+                onselect={(selected) => plan.view_id = selected.id}
                 items={views}
                 label="display_name"
                 itemId="id"
             >
-                <div slot="item" let:item let:index>
-                    <ViewSelect {item} />
-                </div>
+                {#snippet item({ item })}
+                    <div>
+                        <ViewSelect {item} />
+                    </div>
+                {/snippet}
             </Select>
         </div>
     </div>
@@ -622,14 +627,16 @@
                     label="name"
                     itemId="id"
                     loadOptions={testLookup}
-                    on:select={handleItemSelect}
+                    onselect={handleItemSelect}
                 >
                     <div class="text-muted text-center p-2">
                         Type to search. Can be: Test name, Release name, Group name.
                     </div>
-                    <div slot="item" let:item let:index>
-                        <ViewSelectItem {item} />
-                    </div>
+                    {#snippet item({ item })}
+                        <div>
+                            <ViewSelectItem {item} />
+                        </div>
+                    {/snippet}
                 </Select>
             </div>
             <button title="Grid view" aria-label="Grid view" class="ms-2 btn btn-primary" onclick={() => (gridViewOpen = true)}>
@@ -679,8 +686,8 @@
                         --item-line-height="auto"
                         value={users.find(u => u.id == plan?.assignments?.[item.id])}
                         placeholder="Owner"
-                        on:select={(e) => plan.assignments[item.id] = e.detail.id}
-                        on:clear={() => {
+                        onselect={(selected) => plan.assignments[item.id] = selected.id}
+                        onclear={() => {
                             delete plan.assignments[item.id];
                             plan = plan;
                         }}
@@ -689,9 +696,11 @@
                         label="username"
                         itemId="id"
                     >
-                        <div slot="item" let:item let:index>
-                            <User {item} />
-                        </div>
+                        {#snippet item({ item })}
+                            <div>
+                                <User {item} />
+                            </div>
+                        {/snippet}
                     </Select>
                 </div>
                 {#if item.type == "group"}
