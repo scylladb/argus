@@ -57,5 +57,5 @@
         placeholder="@..."
         {onselect}
         {onclear}
-        isDisabled={disabled}
+        {disabled}
 />
