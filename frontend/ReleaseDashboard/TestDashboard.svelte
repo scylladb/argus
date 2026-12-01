@@ -260,10 +260,10 @@
         if (!document.hasFocus() && statsFetchedOnce) return;
         let params = queryString.stringify({
             release: dashboardObject.name,
-            limited: new Number(false),
-            force: new Number(force),
+            limited: Number(false),
+            force: Number(force),
             imageId: imageId,
-            includeNoVersion: new Number(versionsIncludeNoVersion),
+            includeNoVersion: Number(versionsIncludeNoVersion),
             productVersion: productVersion ?? (settings.productVersion || ""),
         });
          let response = await fetch(PANEL_MODES.release.statRoute() + "?" + params);
@@ -292,11 +292,11 @@
         if (!document.hasFocus() && statsFetchedOnce) return;
         let params = queryString.stringify({
             viewId: dashboardObject.id,
-            limited: new Number(false),
-            force: new Number(force),
+            limited: Number(false),
+            force: Number(force),
             widgetId: widgetId,
             imageId: imageId,
-            includeNoVersion: new Number(versionsIncludeNoVersion),
+            includeNoVersion: Number(versionsIncludeNoVersion),
             productVersion: productVersion ?? "",
             paramFilterOff: paramFiltersOff,
         });

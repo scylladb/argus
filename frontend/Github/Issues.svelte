@@ -71,7 +71,7 @@
             let queryParams: Record<string, any> = {
                 filterKey: filter_key,
                 id: id,
-                aggregateByIssue: new Number(aggregateByIssue),
+                aggregateByIssue: Number(aggregateByIssue),
             };
             if (productVersion) {
                 queryParams.productVersion = productVersion;
