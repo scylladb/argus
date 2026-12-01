@@ -15,7 +15,17 @@
         <li><span style="font-weight: 600;">SCT branch name:</span> {{ options["branch"] }}</li>
         <li><span style="font-weight: 600;">SCT commit sha:</span> {{ options["commit"] }}</li>
         <li><span style="font-weight: 600;">Kernel:</span> {{ options["packages"] | get_kernel_version }}</li>
-        <li><span style="font-weight: 600;">Scylla Version:</span> {{ options["packages"] | get_scylla_full_version }} </li>
+        {% set upgraded = options["packages"] | selectattr("name", "eq", "scylla-server-upgraded") | first %}
+        <li><span style="font-weight: 600;">{{ "Base Scylla Version" if upgraded else "Scylla Version" }}:</span> {{ options["packages"] | get_scylla_full_version }} </li>
+        {% if upgraded %}
+        <li><span style="font-weight: 600;">Upgraded Scylla Version:</span> {{ options["packages"] | get_scylla_full_version("scylla-server-upgraded") }}</li>
+        {% endif %}
+        {% for label, package_name in [("Operator Image", "operator-image"), ("Operator Helm Version", "operator-chart"), ("Operator Helm Repository", "operator-helm-repo")] %}
+        {% set package = options["packages"] | selectattr("name", "eq", package_name) | first %}
+        {% if package %}
+        <li><span style="font-weight: 600;">{{ label }}:</span> {{ package["version"] }}</li>
+        {% endif %}
+        {% endfor %}
         {% if options["cloud_setup"] %}
         <li><span style="font-weight: 600">Primary Backend:</span> {{ options["cloud_setup"]["backend"] }}</li>
         <li><span style="font-weight: 600">DB ImageId:</span> {{ options["cloud_setup"]["db_node"]["image_id"] or "None" }}</li>

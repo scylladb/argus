@@ -61,8 +61,8 @@ def build_url_to_build_number(build_url: str):
 
 
 @is_filter("get_scylla_full_version")
-def get_scylla_full_version(packages: list[dict]):
-    f = filter(lambda p: p["name"] == "scylla-server", packages)
+def get_scylla_full_version(packages: list[dict], name: str = "scylla-server"):
+    f = filter(lambda p: p["name"] == name, packages)
     package = next(f, None)
     if not package:
         return ""

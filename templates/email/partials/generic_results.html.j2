@@ -13,7 +13,7 @@
                                     <th>    </th>
                                     {% for col in table_data["columns"] %}
                                         {% if col["visible"] %}
-                                            <th>{{ col["name"] }}</th>
+                                            <th>{{ col["name"] }}{% if col["unit"] and col["type"] != "TEXT" %} <span style="font-size: 0.75em; color: gray; vertical-align: top;">[{{ col["unit"] }}]</span>{% endif %}</th>
                                         {% endif %}
                                     {% endfor %}
                                 </tr>
