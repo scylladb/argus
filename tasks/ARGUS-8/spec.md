@@ -160,9 +160,10 @@ class ArgusSCTClient:
 | Risk | Response |
 |---|---|
 | A run submits during the release flip and its packages exist only in the column | The backfill runs before the flip and again right after it |
+| The second backfill pass writes an old value over a row the new release wrote | The backfill inserts each row with `IF NOT EXISTS`, so it only fills names the table lacks |
 | A reader still selects the dropped field and fails at runtime | Every reader of the column is switched in this change; the backend suite and a live check on the dev cluster cover each one |
 | More partitions read per widget than before | Each partition holds about four small rows; reads go in batches of 90 ids in parallel |
-| A same-name package with other values now replaces the earlier one | No run on the dev cluster has one; the run page and the charts read one version per name already |
+| A same-name package with other values now replaces the earlier one | SCT sends its core packages once per value. Its tool reporters (cassandra-stress, scylla-bench, latte, cql-stress, ycsb) can resend a name with other values: a `#FAILED_CHECK_LOGS` fallback from one loader, or another java-driver build id. Only the Packages tab and the email list tool packages; the version readers use the `scylla-server` names |
 
 ## Deferred work
 
@@ -182,3 +183,8 @@ class ArgusSCTClient:
   because the run dumps it reads today lose the key. (spec)
 - The rows of one name replace each other. On the dev cluster every repeated
   name in a run carries identical values. (spec)
+- The last value of a name stays, also for the tool packages SCT can resend
+  with other values; the old list kept each one. (review)
+- The backfill copies the last entry of a repeated name and inserts with
+  `IF NOT EXISTS`, so a run of it never overwrites a row the new release wrote.
+  It exits non-zero when a row fails, so a deploy stops there. (review)

@@ -1,12 +1,16 @@
 """Copy the package lists from ``sct_test_run.packages`` into ``sct_package``.
 
-``sct_package`` holds one row per run and package name (ARGUS-8). Every entry
-of every run's list goes into it with a plain upsert, in unlogged batches of up
-to 64 KB. When a list holds one name more than once, the first entry is copied;
-the stored lists repeat a name only with identical values.
+``sct_package`` holds one row per run and package name (ARGUS-8). Every name of
+every run's list goes into it with ``INSERT ... IF NOT EXISTS``, so a re-run
+never overwrites a row the new release already wrote. When a list holds one
+name more than once, the last entry is copied, as a submission on the new
+release keeps the last value of a name.
 
-A batch that fails is logged and the copy continues; the summary reports how
-many rows failed, and a re-run retries them.
+A conditional write cannot be batched across names without risking all of
+them, so each row is its own statement; the runs are copied
+``RUNS_IN_FLIGHT`` at a time. A row that fails is logged and the copy
+continues; the summary reports how many rows failed, the script exits non-zero
+when any did, and a re-run retries them.
 
 Run it twice per deploy: once after ``sync-models`` has created
 ``sct_package``, right before the release flip, and once right after the flip
@@ -20,9 +24,8 @@ for the packages the old release wrote in between. A third run is harmless.
 import argparse
 import asyncio
 import logging
+import sys
 from uuid import UUID
-
-from coodie.batch import AsyncBatchQuery
 
 from argus.backend.db import ScyllaCluster
 from argus.backend.plugins.sct.testrun import SCTPackage
@@ -35,8 +38,7 @@ DB = ScyllaCluster.get()
 
 LEGACY_TABLE = "sct_test_run"
 PACKAGE_FIELDS = ("version", "date", "revision_id", "build_id")
-BATCH_BYTES = 64 * 1024
-ROW_OVERHEAD_BYTES = 384
+RUNS_IN_FLIGHT = 64
 PROGRESS_EVERY = 5000
 
 
@@ -50,62 +52,37 @@ def legacy_rows(run_id: UUID | None):
 def package_rows(run_id: UUID, packages) -> list[SCTPackage]:
     rows = {}
     for package in packages:
-        if package.name and package.name not in rows:
+        if package.name:
             rows[package.name] = SCTPackage.model_construct(
                 run_id=run_id, name=package.name, **{field: getattr(package, field) for field in PACKAGE_FIELDS}
             )
     return list(rows.values())
 
 
-def row_bytes(package: SCTPackage) -> int:
-    """The size Scylla charges a row against its batch thresholds: the values plus the mutation bookkeeping."""
-    values = (package.name, *(getattr(package, field) for field in PACKAGE_FIELDS))
-    return ROW_OVERHEAD_BYTES + sum(len(value) for value in values if value is not None)
-
-
-class PackageBatch:
-    """Package rows, written as unlogged batches of up to ``BATCH_BYTES``."""
-
-    def __init__(self, counts: dict[str, int]):
-        self.counts = counts
-        self.batch = AsyncBatchQuery(logged=False)
-        self.size = 0
-        self.rows = 0
-
-    async def add(self, package: SCTPackage) -> None:
-        size = row_bytes(package)
-        if self.rows and self.size + size > BATCH_BYTES:
-            await self.flush()
-        await package.save(batch=self.batch)
-        self.size += size
-        self.rows += 1
-
-    async def flush(self) -> None:
-        if not self.rows:
-            return
+async def copy_run(run_id: UUID, packages, counts: dict[str, int]) -> None:
+    for package in package_rows(run_id, packages):
         try:
-            await self.batch.execute()
-            self.counts["upserted"] += self.rows
-            self.counts["batches"] += 1
+            result = await package.insert()
         except Exception:
-            LOGGER.exception("Failed to write a batch of %s package rows, continuing", self.rows)
-            self.counts["failed"] += self.rows
-            self.batch = AsyncBatchQuery(logged=False)
-        self.size = 0
-        self.rows = 0
+            LOGGER.exception("Failed to copy run %s package %s, continuing", run_id, package.name)
+            counts["failed"] += 1
+            continue
+        counts["inserted" if result.applied else "kept"] += 1
 
 
 async def copy_rows(run_id: UUID | None = None) -> dict[str, int]:
-    counts = {"runs": 0, "upserted": 0, "batches": 0, "failed": 0}
-    batch = PackageBatch(counts)
+    counts = {"runs": 0, "inserted": 0, "kept": 0, "failed": 0}
+    in_flight = []
     for index, row in enumerate(legacy_rows(run_id), start=1):
         if row["packages"]:
             counts["runs"] += 1
-            for package in package_rows(row["id"], row["packages"]):
-                await batch.add(package)
+            in_flight.append(copy_run(row["id"], row["packages"], counts))
+        if len(in_flight) >= RUNS_IN_FLIGHT:
+            await asyncio.gather(*in_flight)
+            in_flight = []
         if index % PROGRESS_EVERY == 0:
             LOGGER.info("Processed %s runs...", index)
-    await batch.flush()
+    await asyncio.gather(*in_flight)
     return counts
 
 
@@ -116,11 +93,12 @@ def main() -> None:
 
     counts = asyncio.run(copy_rows(args.run_id))
     LOGGER.info(
-        "Done. %(upserted)s package rows of %(runs)s runs written in %(batches)s batches, %(failed)s failed.",
+        "Done. Packages of %(runs)s runs: %(inserted)s rows inserted, %(kept)s already present, %(failed)s failed.",
         counts,
     )
     if counts["failed"]:
-        LOGGER.warning("Re-run the script to retry the %s failed rows.", counts["failed"])
+        LOGGER.error("Re-run the script to retry the %s failed rows.", counts["failed"])
+        sys.exit(1)
 
 
 if __name__ == "__main__":
