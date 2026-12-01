@@ -56,12 +56,19 @@ def _config_param_mapping(params: dict[str, str], key: str) -> dict:
     return _as_mapping(params.get(f"{SCT_CONFIG_NAME}.{key}"))
 
 
+def _config_param_scalar(params: dict[str, str], key: str) -> str | None:
+    value = params.get(f"{SCT_CONFIG_NAME}.{key}")
+    return None if value in (None, "None", "null") else value
+
+
 def xcloud_details_from_config_params(params: dict[str, str]) -> dict[str, str | None]:
     if f"{SCT_CONFIG_NAME}.cluster_backend" not in params:
-        return {"cluster_type": None, "network_type": None}
+        return {"cluster_type": None, "network_type": None, "xcloud_provider": None, "xcloud_env": None}
     return {
         "cluster_type": xcloud_cluster_type(_config_param_mapping(params, "xcloud_scaling_config")),
         "network_type": xcloud_network_type(_config_param_mapping(params, "xcloud_vpc_peering")),
+        "xcloud_provider": _config_param_scalar(params, "xcloud_provider"),
+        "xcloud_env": _config_param_scalar(params, "xcloud_env"),
     }
 
 

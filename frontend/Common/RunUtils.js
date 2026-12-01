@@ -37,21 +37,52 @@ const SCT_REGION_ENV_VAR_MAP = {
     oci: "SCT_OCI_REGION_NAME",
 };
 
+const CLEAN_RESOURCES_JOB_URL = "https://jenkins.scylladb.com/view/QA/job/QA-tools/job/hydra-clean-test-resources";
+
+/**
+ * The xcloud parameters of the clean job, with the values the run knows.
+ * @param {string} backend
+ * @param {{provider?: string | null, env?: string | null}} xcloud
+ * @returns {[string, string][]}
+ */
+const xcloudCleanParams = function (backend, xcloud) {
+    if (backend != "xcloud") return [];
+    return [
+        ["xcloud_provider", xcloud?.provider],
+        ["xcloud_env", xcloud?.env],
+    ].filter(([, value]) => value);
+};
+
 /**
  * Build the copyable "hydra clean-resources" command for a run, prefixed with
- * the backend-specific region env var when a known region is available.
+ * the backend-specific region env var when a known region is available, and
+ * with the xcloud provider and environment for an xcloud run.
  * @param {string} backend
  * @param {string[]} regions
  * @param {string} runId
+ * @param {{provider?: string | null, env?: string | null}} [xcloud]
  * @returns {string}
  */
-export const buildCleanResourcesCommand = function (backend, regions, runId) {
+export const buildCleanResourcesCommand = function (backend, regions, runId, xcloud = {}) {
+    const envVars = xcloudCleanParams(backend, xcloud).map(([name, value]) => `SCT_${name.toUpperCase()}="${value}"`);
     const envVar = SCT_REGION_ENV_VAR_MAP[backend];
     const hasKnownRegions = regions && regions.length > 0 && regions.some((region) => region != "undefined_region");
     if (envVar && hasKnownRegions) {
-        return `${envVar}="${regions.join(" ")}" hydra clean-resources --backend ${backend} --test-id ${runId}`;
+        envVars.unshift(`${envVar}="${regions.join(" ")}"`);
     }
-    return `hydra clean-resources --backend ${backend} --test-id ${runId}`;
+    return [...envVars, `hydra clean-resources --backend ${backend} --test-id ${runId}`].join(" ");
+};
+
+/**
+ * Link to the Jenkins clean job with its parameters filled for a run.
+ * @param {string} backend
+ * @param {string} runId
+ * @param {{provider?: string | null, env?: string | null}} [xcloud]
+ * @returns {string}
+ */
+export const buildCleanResourcesJobUrl = function (backend, runId, xcloud = {}) {
+    const params = new URLSearchParams([["test_id", runId], ["backend", backend], ...xcloudCleanParams(backend, xcloud)]);
+    return `${CLEAN_RESOURCES_JOB_URL}/parambuild/?${params}`;
 };
 
 /**

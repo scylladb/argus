@@ -287,6 +287,7 @@ async def test_xcloud_details_are_built_from_run_config_params_at_read_time(api_
     sct_config = {
         "cluster_backend": "xcloud",
         "xcloud_provider": "gce",
+        "xcloud_env": "lab",
         "gce_datacenter": "us-east1",
         "scylla_version": "2025.3.0",
         "xcloud_scaling_config": XCLOUD_SCALING_CONFIG,
@@ -299,6 +300,7 @@ async def test_xcloud_details_are_built_from_run_config_params_at_read_time(api_
     assert response["cloud_setup"]["backend"] == "xcloud"
     assert response["cloud_setup"]["cluster_type"] is None
     assert response["cloud_setup"]["network_type"] is None
+    assert response["cloud_setup"]["xcloud_provider"] is None
     assert not hasattr((await SCTTestRun.get(id=UUID(run_id))).cloud_setup, "cluster_type")
 
     _submit_sct_config(api_client, run_id, sct_config)
@@ -310,6 +312,8 @@ async def test_xcloud_details_are_built_from_run_config_params_at_read_time(api_
     response = await SCTTestRun.get_run_response(UUID(run_id))
     assert response["cloud_setup"]["cluster_type"] == "xcloud"
     assert response["cloud_setup"]["network_type"] == "private-vpc"
+    assert response["cloud_setup"]["xcloud_provider"] == "gce"
+    assert response["cloud_setup"]["xcloud_env"] == "lab"
 
     # a standard, public cluster on another run: params of one run do not leak into another
     other_config = {**sct_config, "xcloud_scaling_config": {}, "xcloud_vpc_peering": {"enabled": False}}
@@ -325,6 +329,7 @@ async def test_non_xcloud_run_response_has_no_xcloud_descriptors(api_client, sct
     assert response["cloud_setup"]["backend"] == "aws"
     assert "cluster_type" not in response["cloud_setup"]
     assert "network_type" not in response["cloud_setup"]
+    assert "xcloud_provider" not in response["cloud_setup"]
 
 
 async def test_resource_update_shards(api_client, sct_run_id):

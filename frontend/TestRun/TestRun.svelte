@@ -84,6 +84,8 @@
             // xcloud only
             cluster_type: string | null,
             network_type: string | null,
+            xcloud_provider: string | null,
+            xcloud_env: string | null,
         }
     }
 
@@ -445,6 +447,7 @@
                             backend={testRun.cloud_setup?.backend}
                             run_id={testRun.id}
                             regions={testRun.region_name ?? []}
+                            xcloud={{ provider: testRun.cloud_setup?.xcloud_provider, env: testRun.cloud_setup?.xcloud_env }}
                             focusResource={focusedResource}
                         />
                     </div>
