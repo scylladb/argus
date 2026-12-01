@@ -138,23 +138,29 @@ def test_xcloud_details_from_flattened_dict_params():
     # what ClientService.parse_config_values produces for dict-valued params
     params = {
         "sct_config.cluster_backend": "xcloud",
+        "sct_config.xcloud_provider": "aws",
+        "sct_config.xcloud_env": "lab",
         "sct_config.xcloud_scaling_config.Mode": "xcloud",
         "sct_config.xcloud_scaling_config.InstanceFamilies.0": "i8g",
         "sct_config.xcloud_scaling_config.Policies.VCPU.Min": "0",
         "sct_config.xcloud_vpc_peering.enabled": "True",
         "sct_config.xcloud_vpc_peering.cidr_pool_base": "172.31.0.0/16",
     }
-    assert xcloud_details_from_config_params(params) == {"cluster_type": "xcloud", "network_type": "private-vpc"}
+    assert xcloud_details_from_config_params(params) == {
+        "cluster_type": "xcloud", "network_type": "private-vpc", "xcloud_provider": "aws", "xcloud_env": "lab"}
 
 
 def test_xcloud_details_from_json_string_params():
     # SCT declares these as dict_or_str; a string value is stored as a single scalar row
     params = {
         "sct_config.cluster_backend": "xcloud",
+        "sct_config.xcloud_provider": "gce",
+        "sct_config.xcloud_env": "staging",
         "sct_config.xcloud_scaling_config": json.dumps(XCLOUD_SCALING_CONFIG),
         "sct_config.xcloud_vpc_peering": json.dumps({"enabled": False}),
     }
-    assert xcloud_details_from_config_params(params) == {"cluster_type": "xcloud", "network_type": "public"}
+    assert xcloud_details_from_config_params(params) == {
+        "cluster_type": "xcloud", "network_type": "public", "xcloud_provider": "gce", "xcloud_env": "staging"}
 
 
 def test_xcloud_details_empty_scaling_config_leaves_no_rows():
@@ -163,14 +169,27 @@ def test_xcloud_details_empty_scaling_config_leaves_no_rows():
         "sct_config.cluster_backend": "xcloud",
         "sct_config.xcloud_vpc_peering.enabled": "False",
     }
-    assert xcloud_details_from_config_params(params) == {"cluster_type": "standard", "network_type": "public"}
+    assert xcloud_details_from_config_params(params) == {
+        "cluster_type": "standard", "network_type": "public", "xcloud_provider": None, "xcloud_env": None}
+
+
+def test_xcloud_details_read_a_none_provider_and_env_as_missing():
+    # flatten_config stores a None value as the string "None"
+    params = {
+        "sct_config.cluster_backend": "xcloud",
+        "sct_config.xcloud_provider": "None",
+        "sct_config.xcloud_env": "None",
+    }
+    details = xcloud_details_from_config_params(params)
+    assert details["xcloud_provider"] is None
+    assert details["xcloud_env"] is None
 
 
 def test_xcloud_details_unknown_until_config_is_submitted():
-    assert xcloud_details_from_config_params({}) == {"cluster_type": None, "network_type": None}
+    unknown = {"cluster_type": None, "network_type": None, "xcloud_provider": None, "xcloud_env": None}
+    assert xcloud_details_from_config_params({}) == unknown
     # rows from some other config file do not count
-    assert xcloud_details_from_config_params({"my_config.cluster_backend": "xcloud"}) == {
-        "cluster_type": None, "network_type": None}
+    assert xcloud_details_from_config_params({"my_config.cluster_backend": "xcloud"}) == unknown
 
 
 @pytest.mark.parametrize("backend,config,expected", [

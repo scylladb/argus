@@ -7,9 +7,9 @@
         faPlay,
     } from "@fortawesome/free-solid-svg-icons";
     import { sendMessage } from "../Stores/AlertStore";
-    import { buildCleanResourcesCommand, buildSshCommands } from "../Common/RunUtils";
+    import { buildCleanResourcesCommand, buildCleanResourcesJobUrl, buildSshCommands } from "../Common/RunUtils";
     import CommandPopover from "./CommandPopover.svelte";
-    let { resources = $bindable(), backend, run_id, regions = [], focusResource = null } = $props();
+    let { resources = $bindable(), backend, run_id, regions = [], xcloud = {}, focusResource = null } = $props();
     let rows: Record<string, HTMLTableRowElement> = $state({});
 
     $effect(() => {
@@ -41,7 +41,7 @@
         terminated: "table-danger",
     };
 
-    const CMD_CLEAN_RESOURCES = buildCleanResourcesCommand(backend, regions, run_id);
+    const CMD_CLEAN_RESOURCES = $derived(buildCleanResourcesCommand(backend, regions, run_id, xcloud));
 
     const filterResource = function (resource) {
         let resourceAsString = `${resource.name}${resource.state}${
@@ -102,7 +102,7 @@
             <Fa icon={faCopy} /> Hydra Clean Resources
         </button>
         <a
-            href="https://jenkins.scylladb.com/view/QA/job/QA-tools/job/hydra-clean-test-resources/parambuild/?test_id={run_id}&backend={backend}"
+            href={buildCleanResourcesJobUrl(backend, run_id, xcloud)}
             class="btn btn-outline-primary"
             target="_blank"
             aria-current="page">

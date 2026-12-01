@@ -39,6 +39,24 @@ describe("ResourcesInfo", () => {
         expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(1);
     });
 
+    it("links the clean job with the xcloud provider and environment of an xcloud run", () => {
+        render(ResourcesInfo, {
+            props: { ...props, backend: "xcloud", resources: [resource("db-node-1")], xcloud: { provider: "aws", env: "lab" } },
+        });
+
+        const href = screen.getByRole("link", { name: /Clean with jenkins/ }).getAttribute("href");
+        expect(new URL(href ?? "").searchParams.toString()).toBe(
+            "test_id=run-1&backend=xcloud&xcloud_provider=aws&xcloud_env=lab",
+        );
+    });
+
+    it("links the clean job with the test id and the backend of an aws run", () => {
+        render(ResourcesInfo, { props: { ...props, resources: [resource("db-node-1")] } });
+
+        const href = screen.getByRole("link", { name: /Clean with jenkins/ }).getAttribute("href");
+        expect(new URL(href ?? "").searchParams.toString()).toBe("test_id=run-1&backend=aws");
+    });
+
     it("highlights nothing without a focused resource", () => {
         render(ResourcesInfo, { props: { ...props, resources: [resource("db-node-1")] } });
 

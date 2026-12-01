@@ -13,6 +13,7 @@ import {
     createScreenshotUrl,
     runUrl,
     buildCleanResourcesCommand,
+    buildCleanResourcesJobUrl,
     buildMonitorCommands,
     buildSshCommands,
     isMonitorResource,
@@ -208,6 +209,43 @@ describe("buildCleanResourcesCommand", () => {
     it("omits the env-var prefix for an unknown backend", () => {
         const cmd = buildCleanResourcesCommand("unknown-backend", ["region-1"], "run-1");
         expect(cmd).toBe("hydra clean-resources --backend unknown-backend --test-id run-1");
+    });
+
+    it("sets the xcloud provider and environment for an xcloud run", () => {
+        const cmd = buildCleanResourcesCommand("xcloud", ["us-east-1"], "run-1", { provider: "aws", env: "lab" });
+        expect(cmd).toBe(
+            "SCT_XCLOUD_PROVIDER=\"aws\" SCT_XCLOUD_ENV=\"lab\" hydra clean-resources --backend xcloud --test-id run-1",
+        );
+    });
+
+    it("leaves out an xcloud value the run does not know", () => {
+        const cmd = buildCleanResourcesCommand("xcloud", [], "run-1", { provider: "gce", env: null });
+        expect(cmd).toBe("SCT_XCLOUD_PROVIDER=\"gce\" hydra clean-resources --backend xcloud --test-id run-1");
+    });
+
+    it("ignores xcloud values on another backend", () => {
+        const cmd = buildCleanResourcesCommand("aws", ["us-east-1"], "run-1", { provider: "aws", env: "lab" });
+        expect(cmd).toBe("SCT_REGION_NAME=\"us-east-1\" hydra clean-resources --backend aws --test-id run-1");
+    });
+});
+
+describe("buildCleanResourcesJobUrl", () => {
+    const job = "https://jenkins.scylladb.com/view/QA/job/QA-tools/job/hydra-clean-test-resources/parambuild/";
+
+    it("passes the test id and the backend", () => {
+        expect(buildCleanResourcesJobUrl("aws", "run-1")).toBe(`${job}?test_id=run-1&backend=aws`);
+    });
+
+    it("passes the xcloud provider and environment for an xcloud run", () => {
+        expect(buildCleanResourcesJobUrl("xcloud", "run-1", { provider: "aws", env: "lab" })).toBe(
+            `${job}?test_id=run-1&backend=xcloud&xcloud_provider=aws&xcloud_env=lab`,
+        );
+    });
+
+    it("leaves out the xcloud values the run does not know", () => {
+        expect(buildCleanResourcesJobUrl("xcloud", "run-1", { provider: null, env: null })).toBe(
+            `${job}?test_id=run-1&backend=xcloud`,
+        );
     });
 });
 
