@@ -111,8 +111,8 @@
     const loadPytestDashState = function () {
         const qs = queryString.parse(document.location.search, { arrayFormat: "bracket" });
         return {
-            before: qs.pytestBefore ? new Number(qs.pytestBefore) : null,
-            after: qs.pytestAfter ? new Number(qs.pytestAfter) : defaultAfterDate(),
+            before: qs.pytestBefore ? Number(qs.pytestBefore) : null,
+            after: qs.pytestAfter ? Number(qs.pytestAfter) : defaultAfterDate(),
             status: qs.pytestStatus ? loadStatusState(qs.pytestStatus as string[], false) : loadStatusState(settings.enabledStatuses || [], false),
             query: qs.pytestQuery || null,
             test: qs.pytestTest || null,

@@ -7,8 +7,8 @@
         if (!document.hasFocus()) return Promise.reject(new Error("#noFocus"));
         let params = queryString.stringify({
             release: releaseName,
-            limited: new Number(false),
-            force: new Number(true),
+            limited: Number(false),
+            force: Number(true),
             productVersion: productVersion ?? "",
         });
         let opts = force ? {cache: "reload"} : {};
