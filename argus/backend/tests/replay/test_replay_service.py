@@ -109,6 +109,7 @@ def _make_service(
     *,
     create_missing_tests: bool = False,
     auth_header: str | None = None,
+    cookie_header: str | None = None,
     backfill_logs: bool = False,
     caller=None,
     as_me: bool | None = None,
@@ -124,6 +125,7 @@ def _make_service(
     return ReplayService(
         client=client,
         auth_header=auth_header,
+        cookie_header=cookie_header,
         create_missing_tests=create_missing_tests,
         backfill_logs=backfill_logs,
         caller=caller,
@@ -497,6 +499,20 @@ async def test_auth_header_is_forwarded():
     svc = _make_service(client, auth_header="token abc")
     await svc.ingest(archive)
     assert client.request.call_args.kwargs["headers"] == {"Authorization": "token abc"}
+
+
+async def test_session_cookie_is_forwarded():
+    archive = _make_archive({
+        "argus_replay_log_r_1.jsonl": [
+            _rec("/sct/$id/event/submit", ts=1,
+                 location_params={"id": "X"}, body={"data": {}}),
+        ],
+    })
+    client = AsyncMock()
+    client.request.return_value = _Response(200)
+    svc = _make_service(client, cookie_header="session=abc")
+    await svc.ingest(archive)
+    assert client.request.call_args.kwargs["headers"] == {"Cookie": "session=abc"}
 
 
 # ---------------------------------------------------------------------------
