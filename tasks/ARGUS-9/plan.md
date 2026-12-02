@@ -101,7 +101,7 @@ tab go together.
 - [x] Make the changes above.
 - [x] Run `make fmt && make lint && go test -race ./...` in `cli/`, with
   `XDG_CACHE_HOME` pointed at a scratch directory.
-- [x] Commit `improvement(cli): drop the perf fields of an SCT run`.
+- [x] Commit `improvement(cli/models): drop the perf fields of an SCT run`.
 
 ## Task 3 — The drop script
 
