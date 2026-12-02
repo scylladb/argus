@@ -21,7 +21,7 @@ const stubRunID = "5e7b3f0c-1d2a-4c8e-9f6b-0a1b2c3d4e5f"
 
 const stubSCTRun = `{
 	"id": "` + stubRunID + `", "build_id": "scylla-master/longevity/longevity-10gb-3h-test", "build_number": 412,
-	"status": "failed", "investigation_status": "not_investigated", "test_name": "longevity_test",
+	"status": "failed", "investigation_status": "not_investigated",
 	"packages": [{"name": "scylla-server", "version": "2026.2.0~dev", "date": "20261001", "revision_id": "abc123", "build_id": ""}],
 	"logs": [["db-cluster-5e7b3f0c.tar.zst", "https://bucket.s3.amazonaws.com/5e7b3f0c/db-cluster-5e7b3f0c.tar.zst"],
 	         ["sct-runner-events-5e7b3f0c.tar.zst", "https://bucket.s3.amazonaws.com/5e7b3f0c/sct-runner-events-5e7b3f0c.tar.zst"]]

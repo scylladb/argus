@@ -133,20 +133,6 @@ type NemesisRunInfo struct {
 	Description string           `json:"description"`
 }
 
-// PerformanceHDRHistogram corresponds to the PerformanceHDRHistogram Cassandra UDT.
-type PerformanceHDRHistogram struct {
-	StartTime       int     `json:"start_time"`
-	EndTime         float64 `json:"end_time"`
-	Percentile50    float32 `json:"percentile_50"`
-	Percentile90    float32 `json:"percentile_90"`
-	Percentile95    float32 `json:"percentile_95"`
-	Percentile99    float32 `json:"percentile_99"`
-	Percentile999   float32 `json:"percentile_99_9"`
-	Percentile9999  float32 `json:"percentile_99_99"`
-	Percentile99999 float32 `json:"percentile_99_999"`
-	Stddev          float32 `json:"stddev"`
-}
-
 // ---------------------------------------------------------------------------
 // PluginModelBase fields (shared by every run type)
 // ---------------------------------------------------------------------------
@@ -210,12 +196,10 @@ type SCTEvent struct {
 
 // SCTTestRun is the full run response for the scylla-cluster-tests plugin.
 // The logs field is [][]string (list of [log_name, log_url] 2-tuples).
-// histograms is a list of map[string]PerformanceHDRHistogram.
 type SCTTestRun struct {
 	RunBase
 
 	// Test Details
-	TestName         string           `json:"test_name"`
 	StressDuration   float32          `json:"stress_duration"`
 	ScmRevisionID    string           `json:"scm_revision_id"`
 	BranchName       string           `json:"branch_name"`
@@ -259,17 +243,7 @@ type SCTTestRun struct {
 	GeminiReadOps           int    `json:"gemini_read_ops"`
 	GeminiReadErrors        int    `json:"gemini_read_errors"`
 
-	// Performance fields
-	PerfOpRateAverage  float64 `json:"perf_op_rate_average"`
-	PerfOpRateTotal    float64 `json:"perf_op_rate_total"`
-	PerfAvgLatency99th float64 `json:"perf_avg_latency_99th"`
-	PerfAvgLatencyMean float64 `json:"perf_avg_latency_mean"`
-	PerfTotalErrors    float64 `json:"perf_total_errors"`
-	StressCmd          string  `json:"stress_cmd"`
-
-	// HDR histograms: list of map[op_name]histogram
-	Histograms []map[string]PerformanceHDRHistogram `json:"histograms"`
-	TestMethod string                               `json:"test_method"`
+	TestMethod string `json:"test_method"`
 
 	// Injected by get_run_response
 	JUnitReports []SCTJunitReport `json:"junit_reports"`
@@ -1042,7 +1016,6 @@ func (d RunDetails) Rows() [][]string {
 		{"--- Run Details ---", ""},
 		{"Release", r.ReleaseID},
 		{"Group", r.GroupID},
-		{"Test", r.TestName},
 		{"Test Method", r.TestMethod},
 		{"Id", r.ID},
 		{"Status", string(r.Status)},
@@ -1093,7 +1066,6 @@ type runDetailsJSON struct {
 	ReleaseID           string                  `json:"release_id"`
 	GroupID             string                  `json:"group_id"`
 	TestID              string                  `json:"test_id"`
-	TestName            string                  `json:"test_name,omitempty"`
 	TestMethod          string                  `json:"test_method,omitempty"`
 	Status              TestStatus              `json:"status"`
 	InvestigationStatus TestInvestigationStatus `json:"investigation_status"`
@@ -1163,7 +1135,6 @@ func (d RunDetails) MarshalJSON() ([]byte, error) {
 		ReleaseID:           r.ReleaseID,
 		GroupID:             r.GroupID,
 		TestID:              r.TestID,
-		TestName:            r.TestName,
 		TestMethod:          r.TestMethod,
 		Status:              r.Status,
 		InvestigationStatus: r.InvestigationStatus,
