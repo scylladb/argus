@@ -167,9 +167,9 @@ async def test_get_tests_by_version_groups_runs_correctly(argus_db):
     result = await service.get_tests_by_version(sut_package_name, test_ids)
 
     expected_result = {'test_info': {str(test_id1): {'build_id': 'build_id1',
-                                                     'name': None},
+                                                     'name': 'build_id1'},
                                      str(test_id2): {'build_id': 'build_id1',
-                                                     'name': None}},
+                                                     'name': 'build_id1'}},
                        'versions': {'4.0-2021-01-01-': {
                            str(test_id1): {'test_method1': {'run_id': str(run_id1),
                                                             'build_id': 'build_id1',

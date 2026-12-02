@@ -63,10 +63,6 @@ class GeminiResultsRequest(BaseModel):
     gemini_data: dict
 
 
-class PerformanceResultsRequest(BaseModel):
-    performance_results: dict
-
-
 class JunitSubmitRequest(BaseModel):
     file_name: str
     content: str
@@ -298,28 +294,6 @@ async def sct_event_submit(run_id: UUID, payload: EventSubmitRequest, background
 async def sct_gemini_results_submit(run_id: UUID, payload: GeminiResultsRequest,
                               user: User = Depends(api_current_user)):
     result = await SCTService.submit_gemini_results(run_id=run_id, gemini_data=payload.gemini_data, user=user)
-    return APIResponse({
-        "status": "ok",
-        "response": result
-    })
-
-
-@router.post("/{run_id}/performance/submit",
-             name="api.client_api.sct_api.sct_performance_results_submit")
-async def sct_performance_results_submit(run_id: UUID, payload: PerformanceResultsRequest,
-                                   user: User = Depends(api_current_user)):
-    result = await SCTService.submit_performance_results(run_id=run_id,
-                                                         performance_results=payload.performance_results,
-                                                         user=user)
-    return APIResponse({
-        "status": "ok",
-        "response": result
-    })
-
-
-@router.get("/{run_id}/performance/history", name="api.client_api.sct_api.sct_get_performance_history")
-async def sct_get_performance_history(run_id: UUID, user: User = Depends(api_current_user)):
-    result = await SCTService.get_performance_history_for_test(run_id=run_id)
     return APIResponse({
         "status": "ok",
         "response": result

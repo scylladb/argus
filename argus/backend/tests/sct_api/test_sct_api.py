@@ -735,35 +735,6 @@ def test_failed_gemini_status_fails_the_run(api_client, sct_run_id):
     assert ArgusEventTypes.TestRunStatusChanged.value in event_kinds
 
 
-def _submit_latency_results(api_client, run_id: str, latency_99th: float, latency_mean: float) -> None:
-    resp = api_client.post(f"{API_PREFIX}/{run_id}/performance/submit", json={
-        "performance_results": {
-            "test_name": "longevity_latency_test",
-            "stress_cmd": "cassandra-stress read",
-            "perf_op_rate_average": 1000.0,
-            "perf_op_rate_total": 1000.0,
-            "perf_avg_latency_99th": latency_99th,
-            "perf_avg_latency_mean": latency_mean,
-            "perf_total_errors": 0.0,
-            "histograms": None,
-        },
-        "schema_version": "v8",
-    })
-    assert resp.json()["status"] == "ok", resp.text
-
-
-def test_latency_regression_fails_the_run(api_client, fake_test):
-    baseline_run_id = _submit_sct_run(api_client, fake_test)
-    _submit_latency_results(api_client, baseline_run_id, latency_99th=10.0, latency_mean=5.0)
-    regressed_run_id = _submit_sct_run(api_client, fake_test)
-
-    _submit_latency_results(api_client, regressed_run_id, latency_99th=20.0, latency_mean=10.0)
-
-    status, event_kinds = _run_status_and_event_kinds(api_client, regressed_run_id)
-    assert status == "failed"
-    assert ArgusEventTypes.TestRunStatusChanged.value in event_kinds
-
-
 def test_events_get_rejects_malformed_run_id(api_client):
     resp = api_client.get(f"{API_PREFIX}/not-a-run-id/events/get")
     assert resp.json()["response"]["exception"] == "RequestValidationError"
@@ -798,11 +769,6 @@ def test_submit_and_get_junit_report(api_client, sct_run_id):
 #   - GET  /<run_id>/stress_cmd/get
 #   - GET  /<run_id>/similar_events
 #   - POST /similar_runs_info
-#
-# Performance submit/history endpoints are intentionally skipped: the
-# performance tracking on SCTTestRun (perf_op_rate_*, histograms,
-# get_performance_history_for_test) is deprecated functionality and is not
-# being expanded in this coverage push.
 
 
 def _submit_event(api_client, run_id: str, severity: str, message: str, ts: float, event_type: str = "DatabaseLogEvent", **extra) -> None:

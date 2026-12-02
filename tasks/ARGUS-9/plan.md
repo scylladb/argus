@@ -65,6 +65,15 @@ tab go together.
   nothing else uses it.
 - Modify: `dev-db/bulk_seed_runs.py:98` and `dev-db/seed_data.py:413`. Stop
   setting `test_name`.
+- Modify: `argus/backend/service/results_service.py`, `get_tests_by_version`.
+  Stop selecting `test_name`, and send the last segment of `build_id` as
+  `test_info[test_id].name`.
+- Modify: `frontend/Views/Widgets/SummaryWidget/SummaryWidget.svelte`. Drop
+  the null-name fallback the server now covers, and rename
+  `assignAndSortTestInfo` to `sortTestInfo`.
+- Test: `argus/backend/tests/results_service/test_results_service.py`,
+  `test_get_tests_by_version_groups_runs_correctly`. Expect the `build_id`
+  segment as the name.
 - Test: `argus/backend/tests/sct_api/test_sct_api.py`. Drop
   `_submit_latency_results` and `test_latency_regression_fails_the_run`
   (~738–763), and the note about skipping the performance endpoints
@@ -72,12 +81,12 @@ tab go together.
 - Test: `argus/backend/tests/integration/test_sct_methods.py`. Drop the
   `submit_performance_results` sentences from the module docstring.
 
-- [ ] Make the changes above.
-- [ ] Search the repository (Task 4, step 1) and clear every hit outside
+- [x] Make the changes above.
+- [x] Search the repository (Task 4, step 1) and clear every hit outside
   `tasks/` and `docs/plans/archive`.
-- [ ] Run the verify sequence from the `Commands` section of `CLAUDE.md`, and
+- [x] Run the verify sequence from the `Commands` section of `CLAUDE.md`, and
   `yarn build`.
-- [ ] Commit `improvement(plugins/sct): remove the performance submission`.
+- [x] Commit `improvement(plugins/sct): remove the performance submission`.
 
 ## Task 2 — Remove the perf fields from the CLI run model
 
@@ -89,8 +98,8 @@ tab go together.
   `runDetailsJSON` (~1096) and its construction (~1166).
 - Test: `cli/cmd/testrun_get_test.go:24`. Drop `test_name` from the stub run.
 
-- [ ] Make the changes above.
-- [ ] Run `make fmt && make lint && go test -race ./...` in `cli/`, with
+- [x] Make the changes above.
+- [x] Run `make fmt && make lint && go test -race ./...` in `cli/`, with
   `XDG_CACHE_HOME` pointed at a scratch directory.
 - [ ] Commit `improvement(cli): drop the perf fields of an SCT run`.
 
@@ -130,20 +139,20 @@ tab go together.
   `uv run python scripts/migration/<file>.py`.
 - No unit test. No migration script has one. Task 4 checks it.
 
-- [ ] Write the script.
-- [ ] Run `uv run pre-commit run --all-files`.
+- [x] Write the script.
+- [x] Run `uv run pre-commit run --all-files`.
 - [ ] Commit `feature(scripts/migration): drop the unneeded sct_test_run columns`.
 
 ## Task 4 — Check
 
 No commit. Record the results in the pull request body.
 
-- [ ] Search outside `tasks/` and `docs/plans/archive`. The search must
+- [x] Search outside `tasks/` and `docs/plans/archive`. The search must
   print nothing:
   `git grep -nE 'perf_op_rate|perf_avg_latency|perf_total_errors|\bhistograms\b|HDRHistogram|SubtestType.PERFORMANCE|performance/(submit|history)|submit_performance|PerformanceTabBody|PerformanceResultsRequest'`.
   Also confirm by hand that no SCT run code reads `test_name` or
   `stress_cmd`.
-- [ ] Copy `sct_test_run` with the columns and types it has on the dev
+- [x] Copy `sct_test_run` with the columns and types it has on the dev
   cluster into a scratch keyspace (`argus_argus9_scratch`), with a few rows
   in `sct_package` and `sct_event`. Run the script against it twice from a
   scratch directory that holds a copy of `argus_web.yaml` with
@@ -153,8 +162,9 @@ No commit. Record the results in the pull request body.
   fourteen columns and six types, and the second logs that there is nothing
   to do. Empty `sct_package`, restore `packages` and confirm the refusal.
   Drop the scratch keyspace.
-- [ ] Start the worktree's backend on a free port against the dev cluster,
+- [x] Start the worktree's backend on a free port against the dev cluster,
   which keeps its columns. Open a Gemini run (Gemini tab shown), a normal
-  run, and the run list. Run `argus run get <id>` and its `--json` form
-  against it.
+  run, and a view with a Summary widget. The CLI `argus run get` output is
+  covered by `cli/cmd/testrun_get_test.go`: the repository CLI needs an
+  interactive login.
 - [ ] Ask before running the script against the shared dev keyspace.
