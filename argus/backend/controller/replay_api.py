@@ -72,14 +72,16 @@ async def replay_ingest(asgi_request: Request, archive: bytes = Body(b""),
     if not archive:
         raise EmptyRequest("request body is empty")
 
-    # Propagate the caller's Authorization header to the in-process
-    # TestClient so internal proxied requests inherit the same identity
-    # the controllers would otherwise reject.
+    # Propagate the caller's identity to the in-process TestClient so internal
+    # proxied requests inherit it: the Authorization header of an API token,
+    # or the Cookie header of a browser or CLI session.
     auth_header = asgi_request.headers.get("Authorization")
+    cookie_header = asgi_request.headers.get("Cookie")
 
     service = ReplayService(
         app=asgi_request.app,
         auth_header=auth_header,
+        cookie_header=cookie_header,
         create_missing_tests=create_missing_tests,
         backfill_logs=backfill_logs,
         caller=user,

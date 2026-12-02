@@ -237,6 +237,7 @@ class ReplayService:
         app=None,
         client=None,
         auth_header: str | None = None,
+        cookie_header: str | None = None,
         create_missing_tests: bool | None = None,
         backfill_logs: bool = False,
         caller: User | None = None,
@@ -249,6 +250,7 @@ class ReplayService:
         self._app = app
         self._client = client
         self._auth_header = auth_header
+        self._cookie_header = cookie_header
         self._create_missing_tests = create_missing_tests
         self._backfill_logs = backfill_logs
         # The build path of a new local run: local-runs/<caller>/<test>.
@@ -1104,6 +1106,8 @@ class ReplayService:
         headers = {}
         if self._auth_header:
             headers["Authorization"] = self._auth_header
+        if self._cookie_header:
+            headers["Cookie"] = self._cookie_header
 
         try:
             response = await client.request(
