@@ -122,6 +122,19 @@ keys: `perf_op_rate_average`, `perf_op_rate_total`, `perf_avg_latency_99th`,
 `test_name`. Every other key is unchanged, the Gemini keys and `subtest_name`
 included.
 
+The Summary widget's versioned runs,
+`GET /api/v1/views/widgets/summary/versioned_runs?view_id=…`, read the run's
+`test_name` as the name of each test. In production that column is always
+null, so the widget fell back to the last segment of `build_id`. The server
+now sends that segment as the name:
+
+```json
+{"status": "ok", "response": {
+  "versions": {"2026.1.0-20261102-a1b2c3": {"<test_id>": {"test_longevity": {"run_id": "…", "build_id": "…", "build_number": 412, "status": "passed", "started_by": "…"}}}},
+  "test_info": {"<test_id>": {"name": "longevity-10gb-3h-test", "build_id": "scylla-master/longevity/longevity-10gb-3h-test"}}
+}}
+```
+
 ### Module API
 
 Removed from the client package:
@@ -160,3 +173,5 @@ class RawHDRHistogram(TypedDict): ...
   completes the `DROP TYPE` that ARGUS-56 deferred. (spec)
 - `test_name` goes with the perf columns, since only the perf submission
   wrote it. The CLI `Test` row goes with it. (spec)
+- The Summary widget gets its test name from the server, which takes the last
+  segment of `build_id`, the name the widget already showed. (build)

@@ -119,7 +119,6 @@
     import Fa from "svelte-fa";
     import {
         faBox,
-        faChartSimple,
         faClipboard,
         faCloud,
         faCodeBranch,
@@ -336,7 +335,7 @@
                     {#if testRun.subtest_name && Object.values(Subtests).includes(testRun.subtest_name)}
                         {@const meta = SubtestTabMeta[testRun.subtest_name]}
                         <button class="argus-tab" class:active={activeTab === meta.key} type="button" role="tab" onclick={() => setActiveTab(meta.key)}>
-                            <Fa icon={meta.faIcon === "faChartSimple" ? faChartSimple : faEye} /> {meta.label}
+                            <Fa icon={faEye} /> {meta.label}
                         </button>
                     {/if}
                     <button class="argus-tab" class:active={activeTab === "screenshots"} type="button" role="tab" onclick={() => setActiveTab("screenshots")}>

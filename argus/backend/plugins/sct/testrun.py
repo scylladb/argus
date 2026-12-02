@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 
 from cassandra.cluster import Session
 from pydantic import Field
-from coodie import Ascii, ClusteringKey, Double, Frozen, Indexed, PrimaryKey
+from coodie import Ascii, ClusteringKey, Indexed, PrimaryKey
 from coodie.exceptions import DocumentNotFound
 from coodie.aio import Document
 
@@ -28,7 +28,6 @@ from argus.backend.plugins.sct.udt import (
     CloudNodesInfo,
     CloudSetupDetails,
     NodeDescription,
-    PerformanceHDRHistogram
 )
 from argus.backend.util.common import chunk, gather_limited, get_build_number, select_rows
 from argus.common.enums import ResourceState
@@ -57,7 +56,6 @@ def get_region_property(backend: str | None, sct_config: dict) -> str:
 
 class SubtestType(str, Enum):
     GEMINI = "gemini"
-    PERFORMANCE = "performance"
 
 
 @dataclass(init=True, repr=True, frozen=True)
@@ -222,7 +220,6 @@ class SCTTestRun(PluginModelBase):
         await SCTJunitReports.find(test_id=run_id).delete()
 
     # Test Details
-    test_name: Optional[str] = None
     stress_duration: Optional[float] = None
     scm_revision_id: Optional[str] = None
     branch_name: Optional[str] = None
@@ -258,15 +255,6 @@ class SCTTestRun(PluginModelBase):
     gemini_read_ops: Optional[int] = None
     gemini_read_errors: Optional[int] = None
 
-    # Performance fields
-    perf_op_rate_average: Annotated[Optional[float], Double()] = None
-    perf_op_rate_total: Annotated[Optional[float], Double()] = None
-    perf_avg_latency_99th: Annotated[Optional[float], Double()] = None
-    perf_avg_latency_mean: Annotated[Optional[float], Double()] = None
-    perf_total_errors: Annotated[Optional[float], Double()] = None
-    stress_cmd: Optional[str] = None
-
-    histograms: list[Annotated[dict[str, PerformanceHDRHistogram], Frozen()]] = Field(default_factory=list)
     test_method: Annotated[Optional[str], Ascii()] = None
 
     @classmethod
@@ -355,14 +343,6 @@ class SCTTestRun(PluginModelBase):
         unique_images = {image for (setup,) in rows if (image := cls.get_image(setup))}
 
         return sorted(unique_images, reverse=True)
-
-    @classmethod
-    async def get_perf_results_for_test_name(cls, build_id: str, start_time: datetime, test_name: str) -> list[dict]:
-        columns = ("build_id", "scylla_version", "test_name", "perf_op_rate_average", "perf_op_rate_total",
-                   "perf_avg_latency_99th", "perf_avg_latency_mean", "perf_total_errors", "id", "start_time",
-                   "build_job_url", "build_number")
-        query = cls.find(build_id=build_id, start_time__lt=start_time, test_name=test_name).allow_filtering()
-        return await select_rows(query, *columns)
 
     @classmethod
     async def init_sct_run(cls, req: SCTTestRunSubmissionRequest):

@@ -410,7 +410,6 @@ async def create_test_runs(tests: list[ArgusTest], admin_user: User, content: di
                 build_job_url=f"http://jenkins.localhost/job/{test.build_system_id}/{build_number}",
                 build_number=build_number,
                 product_version=f"2025.1.{random.randint(0, 5)}",
-                test_name=test.name,
                 scm_revision_id=f"{random.randint(0, 0xFFFFFFFF):08x}{random.randint(0, 0xFFFFFFFF):08x}",
                 branch_name=random.choice(content["branches"]),
                 origin_url="https://github.com/scylladb/scylla-cluster-tests.git",

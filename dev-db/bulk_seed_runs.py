@@ -95,7 +95,6 @@ async def bulk_seed(release_name: str, total_runs: int, batch_log: int = 500):
             build_job_url=f"http://jenkins.localhost/job/{test.build_system_id}/{build_number}",
             build_number=build_number,
             product_version=f"2025.1.{random.randint(0, 9)}",
-            test_name=test.name,
             scm_revision_id=f"{random.randint(0, 0xFFFFFFFF):08x}{random.randint(0, 0xFFFFFFFF):08x}",
             branch_name=random.choice(BRANCHES),
             origin_url="https://github.com/scylladb/scylla-cluster-tests.git",

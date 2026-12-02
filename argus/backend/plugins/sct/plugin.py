@@ -18,7 +18,6 @@ from argus.backend.plugins.sct.udt import (
     CloudNodesInfo,
     CloudSetupDetails,
     NodeDescription,
-    PerformanceHDRHistogram
 )
 
 
@@ -42,5 +41,4 @@ class PluginInfo(PluginInfoBase):
         CloudSetupDetails,
         CloudNodesInfo,
         CloudInstanceDetails,
-        PerformanceHDRHistogram,
     ]
