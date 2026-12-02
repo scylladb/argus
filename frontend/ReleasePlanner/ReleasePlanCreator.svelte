@@ -711,42 +711,42 @@
         <div class="mb-2">
             <PlanLabelFilter {counts} selected={activeFilter} ontoggle={toggleLabelFilter} />
         </div>
-        {#each shownItems as item}
+        {#each shownItems as planItem}
             <div class="p-2 border rounded bg-white mb-1 d-flex align-items-center">
                 <div
-                    class="{TYPE_MARKER[item.type] ?? "bg-danger"} rounded p-2 fw-bold text-white"
-                    title={titleCase(item.type)}
+                    class="{TYPE_MARKER[planItem.type] ?? "bg-danger"} rounded p-2 fw-bold text-white"
+                    title={titleCase(planItem.type)}
                 >
-                    {titleCase(item.type).at(0)}
+                    {titleCase(planItem.type).at(0)}
                 </div>
                 <div class="ms-2">
-                    {item.pretty_name || item.display_name || item.name}
-                    {#if item.release}
-                        <div class="text-muted text-sm">{item.release}</div>
+                    {planItem.pretty_name || planItem.display_name || planItem.name}
+                    {#if planItem.release}
+                        <div class="text-muted text-sm">{planItem.release}</div>
                     {/if}
-                    {#if item.group}
-                        <div class="text-muted text-sm">{item.group}</div>
+                    {#if planItem.group}
+                        <div class="text-muted text-sm">{planItem.group}</div>
                     {/if}
-                    {#if item.type == "test"}
-                        <TestMetadata metadata={item.test_metadata} />
+                    {#if planItem.type == "test"}
+                        <TestMetadata metadata={planItem.test_metadata} />
                     {/if}
                     <PlanLabelEditor
-                        labels={options[item.id]?.labels ?? []}
+                        labels={options[planItem.id]?.labels ?? []}
                         listId="plan-label-suggestions"
-                        itemName={item.pretty_name || item.display_name || item.name}
-                        onadd={(label) => handleAddLabel(item.id, label)}
-                        onremove={(label) => (options = removeLabel(options, item.id, label))}
+                        itemName={planItem.pretty_name || planItem.display_name || planItem.name}
+                        onadd={(label) => handleAddLabel(planItem.id, label)}
+                        onremove={(label) => (options = removeLabel(options, planItem.id, label))}
                     />
                 </div>
                 <div class="ms-auto" style="min-width: 192px">
                     <Select
                         --item-height="auto"
                         --item-line-height="auto"
-                        value={users.find(u => u.id == plan?.assignments?.[item.id])}
+                        value={users.find(u => u.id == plan?.assignments?.[planItem.id])}
                         placeholder="Owner"
-                        onselect={(selected) => plan.assignments[item.id] = selected.id}
+                        onselect={(selected) => plan.assignments[planItem.id] = selected.id}
                         onclear={() => {
-                            delete plan.assignments[item.id];
+                            delete plan.assignments[planItem.id];
                             plan = plan;
                         }}
                         items={participants}
@@ -761,10 +761,10 @@
                         {/snippet}
                     </Select>
                 </div>
-                {#if item.type == "group"}
-                    <button title="Split group into tests" aria-label="Split group into tests" class="ms-2 btn btn-sm btn-primary" onclick={() => explodeGroup(item.id)}><Fa icon={faExpand}/></button>
+                {#if planItem.type == "group"}
+                    <button title="Split group into tests" aria-label="Split group into tests" class="ms-2 btn btn-sm btn-primary" onclick={() => explodeGroup(planItem.id)}><Fa icon={faExpand}/></button>
                 {/if}
-                <button title="Remove" aria-label="Remove" class="ms-2 btn btn-sm btn-warning" onclick={() => removeSelectedItem(item.id)}><Fa icon={faTrash}/></button>
+                <button title="Remove" aria-label="Remove" class="ms-2 btn btn-sm btn-warning" onclick={() => removeSelectedItem(planItem.id)}><Fa icon={faTrash}/></button>
             </div>
         {:else}
             <div class="text-muted">{items.length > 0 ? "No item carries the selected labels." : "No tests selected."}</div>
