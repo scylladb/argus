@@ -141,7 +141,7 @@ tab go together.
 
 - [x] Write the script.
 - [x] Run `uv run pre-commit run --all-files`.
-- [ ] Commit `feature(scripts/migration): drop the unneeded sct_test_run columns`.
+- [x] Commit `feature(scripts/migration): drop the unneeded sct_test_run columns`.
 
 ## Task 4 — Check
 
