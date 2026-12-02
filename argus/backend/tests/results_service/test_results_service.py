@@ -119,7 +119,7 @@ async def test_get_tests_by_version_groups_runs_correctly(argus_db):
     start_time = datetime.now(UTC)
     await SCTTestRun(
         id=run_id1,
-        build_id='build_id1',
+        build_id='release/group/build_id1',
         build_job_url='http://jenkins/job/build_id1/',
         test_id=test_id1,
         test_method='test_method1',  # Changed to 'test_method'
@@ -128,7 +128,7 @@ async def test_get_tests_by_version_groups_runs_correctly(argus_db):
     ).save()
     await SCTTestRun(
         id=run_id2,
-        build_id='build_id1',
+        build_id='release/group/build_id1',
         build_job_url='http://jenkins/job/build_id1/',
         test_id=test_id1,
         test_method='test_method2',  # Changed to 'test_method'
@@ -137,7 +137,7 @@ async def test_get_tests_by_version_groups_runs_correctly(argus_db):
     ).save()
     await SCTTestRun(
         id=run_id3,
-        build_id='build_id1',
+        build_id='release/group/build_id1',
         build_job_url='http://jenkins/job/build_id1/',
         test_id=test_id2,
         test_method='test_method1',  # Changed to 'test_method'
@@ -146,7 +146,7 @@ async def test_get_tests_by_version_groups_runs_correctly(argus_db):
     ).save()
     await SCTTestRun(
         id=run_id4,
-        build_id='build_id1',
+        build_id='release/group/build_id1',
         build_job_url='http://jenkins/job/build_id1/',
         test_id=test_id2,
         test_method='test_method1',  # Changed to 'test_method'
@@ -166,24 +166,24 @@ async def test_get_tests_by_version_groups_runs_correctly(argus_db):
     service._exclude_disabled_tests = keep_all
     result = await service.get_tests_by_version(sut_package_name, test_ids)
 
-    expected_result = {'test_info': {str(test_id1): {'build_id': 'build_id1',
+    expected_result = {'test_info': {str(test_id1): {'build_id': 'release/group/build_id1',
                                                      'name': 'build_id1'},
-                                     str(test_id2): {'build_id': 'build_id1',
+                                     str(test_id2): {'build_id': 'release/group/build_id1',
                                                      'name': 'build_id1'}},
                        'versions': {'4.0-2021-01-01-': {
                            str(test_id1): {'test_method1': {'run_id': str(run_id1),
-                                                            'build_id': 'build_id1',
+                                                            'build_id': 'release/group/build_id1',
                                                             'build_number': None,
                                                             'started_by': None,
                                                             'status': 'created'}},
                            str(test_id2): {'test_method1': {'run_id': str(run_id3),
-                                                            'build_id': 'build_id1',
+                                                            'build_id': 'release/group/build_id1',
                                                             'build_number': None,
                                                             'started_by': None,
                                                             'status': 'created'}}},
                            '4.1-2021-02-01-': {str(test_id2): {
                                'test_method1': {'run_id': str(run_id4),
-                                                'build_id': 'build_id1',
+                                                'build_id': 'release/group/build_id1',
                                                 'build_number': None,
                                                 'started_by': None,
                                                 'status': 'created'}}}}}
