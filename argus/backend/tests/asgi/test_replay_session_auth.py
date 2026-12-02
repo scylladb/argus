@@ -9,11 +9,32 @@ import json
 import tarfile
 import uuid
 
+from fastapi import APIRouter, Depends
 import zstandard as zstd
 from pytest import fixture
 
 from argus.backend.models.web import User, UserRoles
 from argus.backend.plugins.sct.testrun import SCTTestRun
+from argus.backend.service.user import api_current_user
+
+PROBE_PREFIX = "/api/v1/client/replay-probe"
+probe = APIRouter(prefix=PROBE_PREFIX)
+replayed_users: list[uuid.UUID] = []
+
+
+@probe.post("/whoami")
+async def probe_whoami(user: User = Depends(api_current_user)):
+    replayed_users.append(user.id)
+    return {"status": "ok", "response": str(user.id)}
+
+
+@fixture(scope="module", autouse=True)
+def probe_routes(asgi_app, include_router_before_fallback):
+    include_router_before_fallback(asgi_app, probe)
+    yield
+    asgi_app.router.routes = [
+        route for route in asgi_app.routes if not getattr(route, "path", "").startswith(PROBE_PREFIX)
+    ]
 
 
 @fixture(scope="module")
@@ -33,13 +54,10 @@ async def sct_run(argus_db) -> SCTTestRun:
     return run
 
 
-def _archive_with_one_heartbeat(run_id: uuid.UUID) -> bytes:
+def _archive(endpoint: str, location_params: dict) -> bytes:
     record = {
-        "ts": 1, "method": "POST",
-        "endpoint": "/testrun/$type/$id/heartbeat",
-        "location_params": {"type": "scylla-cluster-tests", "id": str(run_id)},
-        "params": None, "body": None,
-        "test_type": "scylla-cluster-tests", "success": False,
+        "ts": 1, "method": "POST", "endpoint": endpoint, "location_params": location_params,
+        "params": None, "body": None, "test_type": "scylla-cluster-tests", "success": False,
     }
     payload = json.dumps(record).encode("utf-8")
     tar_buf = io.BytesIO()
@@ -54,7 +72,7 @@ async def test_replayed_requests_run_as_the_session_user(anon_client, session_us
     anon_client.cookies.set("session", make_session_cookie(user_id=str(session_user.id)))
     response = anon_client.post(
         "/api/v1/client/replay/ingest?backfill_logs=false",
-        content=_archive_with_one_heartbeat(sct_run.id),
+        content=_archive("/testrun/$type/$id/heartbeat", {"type": "scylla-cluster-tests", "id": str(sct_run.id)}),
         headers={"content-type": "application/x-tar-zstd"},
     )
     body = response.json()
@@ -62,3 +80,16 @@ async def test_replayed_requests_run_as_the_session_user(anon_client, session_us
     assert body["response"]["succeeded"] == 1, body
     assert body["response"]["failed"] == 0, body
     assert (await SCTTestRun.get(id=sct_run.id)).heartbeat > 0
+
+
+def test_replayed_requests_resolve_to_the_session_user(anon_client, session_user, make_session_cookie):
+    replayed_users.clear()
+    anon_client.cookies.set("session", make_session_cookie(user_id=str(session_user.id)))
+    response = anon_client.post(
+        "/api/v1/client/replay/ingest?backfill_logs=false",
+        content=_archive("/replay-probe/whoami", {}),
+        headers={"content-type": "application/x-tar-zstd"},
+    )
+    body = response.json()
+    assert body["response"]["succeeded"] == 1, body
+    assert replayed_users == [session_user.id]
