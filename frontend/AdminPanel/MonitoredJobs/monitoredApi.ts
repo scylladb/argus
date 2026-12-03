@@ -97,6 +97,7 @@ export const groupItems = (items: JobItem[]): JobGroup[] => {
 export const hitToBody = (hit: SearchHit): AddBody | null => {
     if (hit.type === "test") return { test_ids: [hit.id], source: "search" };
     if (hit.type === "group") return { group_ids: [hit.id], source: "search" };
+    if (hit.type === "run" && hit.test_id) return { test_ids: [hit.test_id], source: "search" };
     return null;
 };
 

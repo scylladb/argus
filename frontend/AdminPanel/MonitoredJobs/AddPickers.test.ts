@@ -48,12 +48,13 @@ describe("add pickers", () => {
         expect(onAdd).toHaveBeenCalledWith({ view_ids: ["v1"], source: "view:v1" });
     });
 
-    it("turns a search hit into a body and refuses a release", () => {
+    it("turns a search hit into a body, a run into its test, and refuses a release", () => {
         const hit = (type: SearchHit["type"]) => ({ id: "x", name: "x", type }) as SearchHit;
 
         expect(hitToBody(hit("test"))).toEqual({ test_ids: ["x"], source: "search" });
         expect(hitToBody(hit("group"))).toEqual({ group_ids: ["x"], source: "search" });
         expect(hitToBody(hit("release"))).toBeNull();
+        expect(hitToBody({ ...hit("run"), test_id: "t9" } as SearchHit)).toEqual({ test_ids: ["t9"], source: "search" });
     });
 
     it("turns a grid selection into a body", () => {

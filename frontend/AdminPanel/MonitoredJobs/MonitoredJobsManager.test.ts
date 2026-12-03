@@ -107,4 +107,30 @@ describe("MonitoredJobsManager", () => {
             expect(JSON.parse(String(add?.init?.body))).toEqual({ test_ids: ["t2"], source: "include" });
         });
     });
+
+    it("steps back to the last page when a remove empties the current one", async () => {
+        const calls: string[] = [];
+        let total = 51;
+        vi.mocked(fetchJson).mockImplementation(async (url: string, init?: RequestInit) => {
+            calls.push(url);
+            if (url === "/api/v1/releases") return [];
+            if (url.endsWith("/remove")) {
+                total = 50;
+                return { tests: 1, groups: 0 };
+            }
+            if (url.includes("offset=50")) {
+                return { items: total > 50 ? [item("t51", "g2")] : [], total };
+            }
+            return { items: [item("t1", "g1")], total };
+        });
+        render(MonitoredJobsManager);
+
+        await fireEvent.click(await screen.findByRole("button", { name: "Next" }));
+        await fireEvent.click(await screen.findByLabelText("Select Test t51"));
+        await fireEvent.click(screen.getByRole("button", { name: /Remove selected/ }));
+        await fireEvent.click(await screen.findByRole("button", { name: "Remove" }));
+
+        expect(await screen.findByText("Test t1")).toBeTruthy();
+        expect(calls.at(-1)).toContain("offset=0");
+    });
 });

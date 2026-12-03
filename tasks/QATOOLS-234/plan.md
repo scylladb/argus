@@ -397,8 +397,8 @@ of a monitored group can be excluded. This task reworks Tasks 1 and 2.
 - `hitToBody` adds the test of a run hit.
 - The toggle test checks that a parent click handler stays quiet.
 
-- [ ] Write the failing tests.
-- [ ] Run them and confirm the failure.
-- [ ] Write the smallest change that passes them.
-- [ ] Run the verify sequence from the `Commands` section of `CLAUDE.md`.
-- [ ] Commit, with the boxes of this task checked.
+- [x] Write the failing tests.
+- [x] Run them and confirm the failure.
+- [x] Write the smallest change that passes them.
+- [x] Run the verify sequence from the `Commands` section of `CLAUDE.md`.
+- [x] Commit, with the boxes of this task checked.
