@@ -45,12 +45,20 @@ at a time.
 
 | Table | Key | Content |
 |---|---|---|
+| `sct_event` | `run_id`, `severity`, `ts` | the event, its `summary` and `duplicate_id` |
 | `sct_unprocessed_events` | `run_id`, `severity`, `ts` | `queued_at` |
 | `sct_error_event_embedding` | `run_id`, `ts` | `embedding vector<float, 384>` |
 | `sct_critical_event_embedding` | `run_id`, `ts` | `embedding vector<float, 384>` |
 
 One embedding table per severity keeps a similarity search within its class.
 Both carry a cosine vector index for the similar-events search across runs.
+
+`sct_event` and the embedding tables live in the `argus_tablets` keyspace.
+`sct_event` carries a full-text index on `message`,
+`sct_event_message_fts_idx`, created by `sync-models`. The "Search by content"
+button of an event searches it through `POST /api/v1/client/sct/events/search`
+for the whole event text or the selected part of it. The API keeps only the
+words of the query, so its text never reaches the index as query syntax.
 
 ## Embedding model
 

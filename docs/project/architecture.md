@@ -124,6 +124,11 @@ worker keeps in memory. A request rebuilds it from three table scans once it is
   background task did not finish.
 - **Similarity**: `processor.py` embeds the events with BGE-Small-EN, 384
   dimensions, marks duplicates within a run and writes one table per severity.
+- **Search**: `sct_event` lives in the `argus_tablets` keyspace, which uses
+  tablets, with a ScyllaDB full-text index on `message`.
+  `POST /api/v1/client/sct/events/search` ranks the events of every run by
+  BM25 and groups them by run. The run page ranks the events it has loaded
+  with a fuzzy match in the browser.
 - **Summarization**: `summary_dispatcher.py` calls Claude through the
   `anthropic` client for each unique event. `ANTHROPIC_SUMMARY_MODEL` names the
   model and `ANTHROPIC_API_KEY` authenticates it. A token count gates each call

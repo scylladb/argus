@@ -718,6 +718,63 @@ Both summary routes carry `findings`: the finding memories of the release,
 and for a view also the view's own, as `GET /api/v1/chat/.../memories` returns
 them.
 
+## SCT event search
+
+```http
+POST /api/v1/client/sct/events/search
+```
+
+Searches the messages of the SCT events of every run through the full-text
+index, and returns the matching events grouped by run, the run with the best
+match first.
+
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| query | string | 1 to 20000 characters. Only its words are searched; punctuation separates words |
+| phrase | boolean | `true` matches the words as one phrase, in order. Default `false`: any of the words, ranked by BM25 |
+| limit | integer | 1 to 1000 events, default 200 |
+
+```json
+{
+  "status": "ok",
+  "response": {
+    "runs": [
+      {
+        "run": {
+          "run_id": "70e3e314-beb9-4ba7-8e07-ab7598f0ba47",
+          "test_id": "2f8b6a1e-5f3c-4f0e-9a8d-1d3c5b7e9f01",
+          "test_name": "longevity-raft-double-cluster-size",
+          "status": "failed",
+          "build_id": "scylla-master/raft/longevity-raft-double-cluster-size",
+          "build_number": 41,
+          "start_time": "2026-11-30T08:12:45Z",
+          "scylla_version": "2026.4.0~dev-0.20261129.1a2b3c4d5e6f"
+        },
+        "events": [
+          {
+            "run_id": "70e3e314-beb9-4ba7-8e07-ab7598f0ba47",
+            "severity": "ERROR",
+            "ts": "2026-11-30T09:39:01.816Z",
+            "event_id": "8719469b-b258-4601-bc72-a259c0d29ef9",
+            "event_type": "CassandraStressLogEvent",
+            "message": "2026-11-30 09:39:01.816: (CassandraStressLogEvent Severity.ERROR) ...",
+            "duplicate_id": null,
+            "match": {"words": 5, "of": 6}
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+`match` counts the distinct words of the query that the event's message holds,
+out of how many. The order of the events is their BM25 rank.
+
+A query without a word returns a `DataValidationError`. While the index is
+being built, the call returns the error "The event search index is still
+being built".
+
 ## Chat API
 
 [`release_chat.md`](release_chat.md) describes the chat. Every route sits
