@@ -196,7 +196,7 @@ stays in every plan built from a spec.
 - [ ] Run them and confirm the failure.
 - [x] Write the smallest change that passes them.
 - [x] Run the verify sequence from the `Commands` section of `CLAUDE.md`.
-- [ ] Commit, with the boxes of this task checked.
+- [x] Commit, with the boxes of this task checked.
 
 ## Task 5 — The add pickers
 
@@ -236,7 +236,7 @@ stays in every plan built from a spec.
 - [ ] Run them and confirm the failure.
 - [x] Write the smallest change that passes them.
 - [x] Run the verify sequence from the `Commands` section of `CLAUDE.md`.
-- [ ] Commit, with the boxes of this task checked.
+- [x] Commit, with the boxes of this task checked.
 
 ## Task 6 — Docs
 
@@ -343,7 +343,7 @@ of a monitored group can be excluded. This task reworks Tasks 1 and 2.
 - [x] Run them and confirm the failure.
 - [x] Write the smallest change that passes them.
 - [x] Run the verify sequence from the `Commands` section of `CLAUDE.md`.
-- [ ] Commit, with the boxes of this task checked.
+- [x] Commit, with the boxes of this task checked.
 
 ## Task 10 — The toggle on the runs header
 

@@ -6,6 +6,7 @@
     import ViewsManager from "./ViewsManager.svelte";
     import ProxyTunnelManager from "./ProxyTunnelManager.svelte";
     import ChatConfigManager from "./ChatConfigManager.svelte";
+    import MonitoredJobsManager from "./MonitoredJobs/MonitoredJobsManager.svelte";
 
     let { currentRoute = $bindable() } = $props();
 
@@ -16,6 +17,7 @@
         views: { component: ViewsManager, title: "Views" },
         "ssh-tunnel": { component: ProxyTunnelManager, title: "SSH Tunnel" },
         chat: { component: ChatConfigManager, title: "Chat" },
+        autoinvestigation: { component: MonitoredJobsManager, title: "Autoinvestigation" },
     };
 
     const routeTitle = (route) => routes[route]?.title ?? route;
@@ -96,6 +98,16 @@
                          onclick={(e) => handleRouteClick("chat", e)}
                      >
                          {routeTitle("chat")}
+                     </button>
+                 </li>
+                 <li class="list-group-item">
+                     <button
+                         class:btn-primary={currentRoute == "autoinvestigation"}
+                         class:btn-outline-primary={currentRoute != "autoinvestigation"}
+                         class="btn h-100 w-100"
+                         onclick={(e) => handleRouteClick("autoinvestigation", e)}
+                     >
+                         {routeTitle("autoinvestigation")}
                      </button>
                  </li>
             </ul>
