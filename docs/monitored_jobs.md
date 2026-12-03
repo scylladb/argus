@@ -29,7 +29,7 @@ release select narrows the list to one release.
 
 Four controls add tests:
 
-- **Search** picks one test or one group.
+- **Search** picks one test or one group. Picking a run adds its test.
 - **Add from grid** opens the release grid of the release planner. The
   selected tests and groups are added. The grid shows only the groups that
   have run statistics. Search covers the rest.

@@ -6,6 +6,7 @@ vi.mock("../Common/ApiUtils", () => ({ fetchJson: vi.fn() }));
 
 import { fetchJson } from "../Common/ApiUtils";
 import MonitorToggle from "./MonitorToggle.svelte";
+import MonitorToggleHarness from "./MonitorToggleHarness.svelte";
 
 const group = { id: "g1", name: "longevity", pretty_name: "Longevity" };
 const state = (monitored: boolean, through_group = false, excluded = false) => ({
@@ -21,7 +22,7 @@ describe("MonitorToggle", () => {
         vi.mocked(fetchJson).mockReset();
     });
 
-    it("switches the test on and stops the click at the button", async () => {
+    it("switches the test on and leaves the header's click handler alone", async () => {
         const bodies: unknown[] = [];
         vi.mocked(fetchJson).mockImplementation(async (url: string, init?: RequestInit) => {
             expect(url).toBe("/api/v1/jobs/monitor/t1");
@@ -31,16 +32,15 @@ describe("MonitorToggle", () => {
             }
             return state(false);
         });
-        render(MonitorToggle, { testId: "t1" });
+        const onOuterClick = vi.fn();
+        render(MonitorToggleHarness, { testId: "t1", onOuterClick });
 
         const button = await screen.findByRole("button", { name: /Zeus does not investigate/ });
-        const click = new MouseEvent("click", { bubbles: true });
-        const stopped = vi.spyOn(click, "stopPropagation");
-        await fireEvent(button, click);
+        await fireEvent.click(button);
 
         expect(await screen.findByRole("button", { name: /Zeus investigates the failures/ })).toBeTruthy();
         expect(bodies).toEqual([{ monitored: true }]);
-        expect(stopped).toHaveBeenCalled();
+        expect(onOuterClick).not.toHaveBeenCalled();
     });
 
     it("names the group when the state comes from it", async () => {

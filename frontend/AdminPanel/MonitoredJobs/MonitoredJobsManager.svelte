@@ -50,6 +50,11 @@
     const load = async () => {
         try {
             const result = await listMonitored({ query, releaseId, offset: page * PAGE_SIZE, limit: PAGE_SIZE });
+            const lastPage = Math.max(0, Math.ceil(result.total / PAGE_SIZE) - 1);
+            if (result.items.length === 0 && page > lastPage) {
+                page = lastPage;
+                return load();
+            }
             items = result.items;
             total = result.total;
         } catch (error) {
