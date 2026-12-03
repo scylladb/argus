@@ -255,3 +255,6 @@ delete paths.
   plans and views stay with admins, since they change many tests at
   once. (build)
 - Rows are deleted and not flagged: the list has no history to keep. (spec)
+- The dark theme gives `.shadow-sm` a small shadow of its own. It gave every
+  shadow size the same large one, which made the group panels heavy, and
+  the change reaches every `shadow-sm` element in the dark theme. (build)
