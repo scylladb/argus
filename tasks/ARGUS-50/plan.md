@@ -43,11 +43,14 @@ stays in every plan built from a spec.
     When the keyspaces are equal, it logs that and exits.
   - It reads the model's columns and `WRITETIME(message) AS written` from
     `{SOURCE}`, or one run's partitions, one per severity, with `--run-id`.
-  - For each row it builds
-    `INSERT INTO {TARGET} (<non-null columns>) VALUES (...) USING TIMESTAMP ?`,
-    prepared once per column set and cached, and runs the writes through the
-    driver's `execute_concurrent` in chunks of 500, on the synchronous session
-    the precedent script uses.
+  - It reads each target partition once, when the scan reaches it, and for
+    each row builds `INSERT INTO {TARGET} (<key>, <missing columns>) VALUES (...)`
+    from the source columns that are non-null and still null in the target,
+    prepared once per column set and cached. A row with nothing missing counts
+    as already complete. The writes run through the driver's
+    `execute_concurrent` in chunks of 500, on the synchronous session the
+    precedent script uses, at the current time: CDC on the indexed target
+    refuses an older write time.
 
 - [x] Write the failing test: `test_events_live_in_the_tablets_keyspace`
       submits an event through `/event/submit` and finds it through

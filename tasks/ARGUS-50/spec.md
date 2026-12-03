@@ -64,10 +64,14 @@ sequenceDiagram
     O->>Q: resume
 ```
 
-The copy writes each row with the write time of its message in the old
-table, and only its non-null columns. A value the new release has already
-written in the new table, such as a summary or a duplicate link from the
-event processor, is newer, so a re-run never overwrites it. The script does
+The copy reads each partition of the new table once, and writes for each
+row only the non-null columns of the old row that the new row does not hold
+yet. A value the new release has already written in the new table, such as
+a summary or a duplicate link from the event processor, is never
+overwritten, and a re-run writes nothing for a row it copied. The writes
+carry the current time: the full-text index turns on CDC, and CDC refuses a
+write older than the table's CDC streams, so the old write time cannot be
+kept. The script does
 nothing when the two keyspaces are the same, as in a local setup where
 every table already lives in `argus_tablets`. The event queue timer pauses
 across the flip, because the processor drops a queued event whose row it
