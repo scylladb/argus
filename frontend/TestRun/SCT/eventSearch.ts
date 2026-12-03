@@ -1,16 +1,25 @@
 import uFuzzy from "@leeoniya/ufuzzy";
 import type { SCTEvent } from "./SctEvents.svelte";
 
-const OUT_OF_ORDER_TERMS = 3;
-const RANKED_MATCHES = 1000;
+const PERMUTED_TERMS = 3;
+const CONTENT_QUERY_WORDS = 256;
 
 const fuzzy = new uFuzzy({ intraMode: 1 });
 
-export const rankEvents = function (events: SCTEvent[], query: string): SCTEvent[] {
-    const [indexes, info, order] = fuzzy.search(events.map((event) => event.message), query, OUT_OF_ORDER_TERMS, RANKED_MATCHES);
-    if (!indexes) return events;
+const rankInOrder = function (events: SCTEvent[], query: string): SCTEvent[] {
+    const [indexes, info, order] = fuzzy.search(events.map((event) => event.message), query, 0, Infinity);
     if (info && order) return order.map((position) => events[info.idx[position]]);
-    return indexes.map((index) => events[index]);
+    return (indexes ?? []).map((index) => events[index]);
+};
+
+export const rankEvents = function (events: SCTEvent[], query: string): SCTEvent[] | null {
+    if (fuzzy.split(query).length === 0) return null;
+    const [indexes, info, order] = fuzzy.search(events.map((event) => event.message), query, PERMUTED_TERMS, Infinity);
+    if (info && order) return order.map((position) => events[info.idx[position]]);
+    const matches = (indexes ?? []).map((index) => events[index]);
+    const inOrder = rankInOrder(matches, query);
+    const ranked = new Set(inOrder);
+    return [...inOrder, ...matches.filter((event) => !ranked.has(event))];
 };
 
 const VOLATILE_PATTERNS = [
@@ -23,10 +32,19 @@ const VOLATILE_PATTERNS = [
     /\b\d+(?:\.\d+)?\b/g,
 ];
 
+const firstDistinctWords = function (limit: number) {
+    const seen = new Set<string>();
+    return (token: string) => {
+        if (seen.size < limit) seen.add(token);
+        return seen.has(token);
+    };
+};
+
 export const contentQuery = function (message: string): string {
     return VOLATILE_PATTERNS
         .reduce((text, pattern) => text.replace(pattern, " "), message)
         .split(/\s+/)
         .filter((token) => /\w/.test(token))
+        .filter(firstDistinctWords(CONTENT_QUERY_WORDS))
         .join(" ");
 };

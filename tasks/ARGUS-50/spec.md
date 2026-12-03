@@ -43,6 +43,12 @@ is sorted by relevance. Nemesis grouping is suspended while a query is
 present. Clearing the box restores the time order and the grouping. The
 regular expression path goes away. The nemesis-name filter does not change.
 
+A query of up to three words is ranked with every order of its words. A
+longer query keeps the events that hold all its words in any order, and
+lists those that hold them in the query's order first, ranked, and the rest
+in time order. A query without a letter or a digit ranks nothing, and the
+list keeps the timeline.
+
 ### Moving `sct_event` to the tablets keyspace
 
 The model names `argus_tablets` as its keyspace, as the embedding models do.
@@ -107,9 +113,13 @@ What the modal opens with:
 | No selection | The event message without its volatile tokens | Off |
 
 Volatile tokens are the ones that differ between two occurrences of the same
-error: timestamps, UUIDs, IP addresses, hex addresses, plain numbers, and the
-values of `event_id=` and `line_number=`. Left in, they would rank one
-occurrence above every similar one. The user edits the query in the
+error: timestamps, UUIDs, IP addresses, hex addresses, hex identifiers of
+eight or more characters such as the run id in a node name, plain numbers,
+and the `event_id=` and `line_number=` pairs. Left in, they would rank one
+occurrence above every similar one. The tokens left without a letter or a
+digit go too, and the text stops after its first 256 distinct words, the
+words the API searches. A selection is cut at 20000 characters, the length
+the API accepts. The user edits the query in the
 textarea and searches again. The textarea is one line for a short query and
 grows with the text up to ten lines. Enter searches and Shift+Enter breaks
 the line.

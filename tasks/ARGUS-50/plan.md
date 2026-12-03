@@ -134,10 +134,13 @@ stays in every plan built from a spec.
 - Test: `frontend/TestRun/SCT/eventSearch.test.ts`, `frontend/TestRun/SCT/SctEvents.test.ts`
 
 **Internals:**
-- `rankEvents(events: SCTEvent[], query: string): SCTEvent[]` uses one
-  `new uFuzzy({ intraMode: 1 })` and runs
-  `search(messages, query, 3, 1000)`. It returns the events in `order`, or in
-  filter order when `order` is null.
+- `rankEvents(events: SCTEvent[], query: string): SCTEvent[] | null` uses one
+  `new uFuzzy({ intraMode: 1 })` and runs `search(messages, query, 3, Infinity)`.
+  It returns `null` for a query without a term, the events in `order` when
+  uFuzzy ranks them, and for a longer query the matches that a
+  `search(..., 0, Infinity)` ranks in word order, then the rest in input
+  order. `SctEvents` passes the events in time order and keeps the timeline
+  when it gets `null`.
 - `SctEvents.svelte`:
   - `filterQuery = $derived(eventFilterString.trim())`.
   - `timeline` is the ranked flat list of `TimelineEvent`s of the loaded
@@ -146,9 +149,12 @@ stays in every plan built from a spec.
 
 - [x] Write the failing tests:
   - `rankEvents`: the best match comes first, a typo and a reversed word
-    order still match, and an empty query is not ranked.
+    order still match, a four-word query lists the in-order match first,
+    more than a thousand matches are still ranked, and a query without a word
+    is not ranked.
   - `SctEvents`: typing reorders the cards best first and hides the
-    non-matches; clearing restores the time order.
+    non-matches; a query without a word keeps the timeline; clearing restores
+    the time order.
 - [x] Run them and confirm the failure.
 - [x] Add the dependency, the helper, and the component changes.
 - [x] Run the verify sequence from the `Commands` section of `CLAUDE.md`, and
@@ -172,7 +178,10 @@ stays in every plan built from a spec.
 - `contentQuery(message: string): string` drops timestamps, UUIDs, IPv4
   addresses, `0x` hex, hex identifiers of eight or more characters, plain
   numbers, and the `event_id=` and `line_number=` pairs, then the tokens left
-  without a word character.
+  without a word character, and keeps the first 256 distinct words.
+- `SctContentSearch` cuts the opening query at 20000 characters (`maxlength`
+  on the textarea too), and drops the result and the error of a search a
+  newer one replaced.
 - `SctEvent.svelte` binds `messageEl` to the shown `<pre>`, calls
   `trackSelection()` on mount, and derives
   `selectedText = selection.range && messageEl?.contains(selection.range.commonAncestorContainer) ? selection.text.trim() : ""`.
@@ -199,7 +208,8 @@ stays in every plan built from a spec.
   - Errors go through `sendMessage`, as in `SctSimilarEvents.svelte`.
 
 - [x] Write the failing tests:
-  - `contentQuery` strips each volatile kind and keeps the words.
+  - `contentQuery` strips each volatile kind, keeps the words, and stops after
+    256 distinct words.
   - `SctContentSearch`:
     - The label switches when `selectedText` is given.
     - Opening posts the selected text with `phrase: true`, or the cleaned
@@ -207,6 +217,8 @@ stays in every plan built from a spec.
     - Runs render with their status lines, the word-match badge, and
       "N more in this run".
     - Enter searches, and Shift+Enter does not.
+    - A long selection is cut to 20000 characters.
+    - The error of a replaced search raises no message.
 - [x] Run them and confirm the failure.
 - [x] Write the module, the component and the `SctEvent` wiring.
 - [x] Run the verify sequence from the `Commands` section of `CLAUDE.md`, and

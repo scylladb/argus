@@ -38,6 +38,7 @@
     let { event, selectedText }: Props = $props();
 
     const SEARCH_LIMIT = 200;
+    const QUERY_MAX_LENGTH = 20000;
     const PREVIEW_LENGTH = 500;
     const SeverityBadge: Record<string, string> = {
         CRITICAL: "text-bg-dark",
@@ -80,6 +81,7 @@
             expandedRuns = {};
             expandedEvents = {};
         } catch (error) {
+            if (searchId !== latestSearch) return;
             const message = error instanceof Error ? error.message : String(error);
             sendMessage("error", `Failed to search events: ${message}`, "SctContentSearch::search");
         } finally {
@@ -88,7 +90,7 @@
     };
 
     const open = function () {
-        query = selectedText || contentQuery(event.message);
+        query = (selectedText || contentQuery(event.message)).slice(0, QUERY_MAX_LENGTH);
         phrase = !!selectedText;
         groups = null;
         showModal = true;
@@ -117,6 +119,7 @@
                     class="form-control font-monospace query"
                     aria-label="Query"
                     spellcheck="false"
+                    maxlength={QUERY_MAX_LENGTH}
                     bind:value={query}
                     onkeydown={searchOnEnter}
                 ></textarea>
