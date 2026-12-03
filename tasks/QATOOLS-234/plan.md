@@ -368,7 +368,7 @@ of a monitored group can be excluded. This task reworks Tasks 1 and 2.
 - [x] Run them and confirm the failure.
 - [x] Write the smallest change that passes them.
 - [x] Run the verify sequence from the `Commands` section of `CLAUDE.md`.
-- [ ] Commit, with the boxes of this task checked.
+- [x] Commit, with the boxes of this task checked.
 
 ## Task 11 — Docs for groups, exclusions and the toggle
 
