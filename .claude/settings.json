@@ -10,7 +10,10 @@
       "mcp__codegraph__codegraph_files",
       "mcp__codegraph__codegraph_status",
       "Bash(npx -y modern-web-guidance@latest search:*)",
-      "Bash(npx -y modern-web-guidance@latest retrieve:*)"
+      "Bash(npx -y modern-web-guidance@latest retrieve:*)",
+      "Bash(make -C * download-logs *)",
+      "Bash(cat)",
+      "Bash(grep *)"
     ]
   },
   "env": {
@@ -32,6 +35,7 @@
   },
   "enabledPlugins": {
     "qatools-sdlc@qatools": true,
-    "modern-web-guidance@googlechrome": true
+    "modern-web-guidance@googlechrome": true,
+    "qatools-ops@qatools": true
   }
 }

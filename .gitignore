@@ -139,3 +139,4 @@ argus_web.yaml
 !/profile/.gitkeep
 argus/_version.py
 /cli/cli
+tasks/**/plan.md
