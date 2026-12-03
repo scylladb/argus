@@ -265,7 +265,7 @@ def argus_db(request, tmp_path_factory):
     LOGGER.info("Waiting on Vector Store to be ready...")
     ks_name = "argus_tablets"
     vs_indices = [r["name"] for r in database.session.execute(f"DESCRIBE {ks_name}").all(
-    ) if r["type"] == "index" and "vector_index" in r["create_statement"]]
+    ) if r["type"] == "index" and ("vector_index" in r["create_statement"] or "fulltext_index" in r["create_statement"])]
     for index_name in vs_indices:
         for log in containers["vs"].logs(stream=True):
             log_line = log.decode('utf-8')

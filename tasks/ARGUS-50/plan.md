@@ -77,6 +77,9 @@ stays in every plan built from a spec.
 - `service.py`:
   - `SEARCH_MAX_TERMS = 256` and
     `SEARCH_COLUMNS = ("run_id", "severity", "ts", "event_id", "event_type", "message", "duplicate_id")`.
+  - `query_words(text: str) -> list[str]` returns the lowercased `\w+`
+    tokens; `word_match(terms, message) -> {"words": n, "of": len(terms)}`
+    counts the terms the message holds.
   - `fulltext_query(query: str, phrase: bool) -> str` lowercases, keeps
     `\w+` tokens, deduplicates and caps them without `phrase`, and quotes them
     with it. It raises `DataValidationError("The query holds no word to search for")`
@@ -93,13 +96,14 @@ stays in every plan built from a spec.
     `gather_limited`, and the test names with `ArgusTest.find(id__in=batch)`
     over `chunk`. A missing run is left out.
   - The grouping keeps the first-seen order of the runs and the rank inside a
-    run.
+    run. Each event gets `match`, from the distinct query words, capped as the
+    query is.
 - `controller.py`:
   - `EventSearchRequest(query: str = Field(min_length=1, max_length=20000), phrase: bool = False, limit: int = Field(200, ge=1, le=1000))`.
   - `POST /events/search`, named `api.client_api.sct_api.sct_search_events`.
 - `conftest.py`: the index wait takes `"vector_index"` or `"fulltext_index"`.
 
-- [ ] Write the failing tests. Each search polls up to 60 s, as
+- [x] Write the failing tests. Each search polls up to 60 s, as
       `test_similar_events_realtime_finds_the_same_error_in_another_run` does.
   - A unique marker word submitted in two runs is found, and the result is
     grouped under both runs with `status`, `test_name` and `build_number`.
@@ -108,10 +112,13 @@ stays in every plan built from a spec.
   - A query with `AND (`, `:` and `"` searches without an error.
   - `fulltext_query` unit cases: lowercasing, deduplication, the cap, and
     quoting.
+  - Each found event carries `match`: an event that holds two of three
+    distinct query words reports `{"words": 2, "of": 3}`; `word_match` unit
+    cases.
 - [ ] Run them and confirm the failure.
-- [ ] Write the index, the service and the route.
-- [ ] Run the verify sequence from the `Commands` section of `CLAUDE.md`.
-- [ ] Commit, with the boxes of this task checked.
+- [x] Write the index, the service and the route.
+- [x] Run the verify sequence from the `Commands` section of `CLAUDE.md`.
+- [x] Commit, with the boxes of this task checked.
 
 ## Task 3 — Ranked fuzzy filter on the run page
 
