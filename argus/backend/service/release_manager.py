@@ -5,6 +5,7 @@ from coodie.exceptions import DocumentNotFound
 
 from argus.backend.plugins.sct.testrun import SCTTestRun
 from argus.backend.service.run_cost_service import RunCostService
+from argus.backend.service.monitored_jobs import MonitoredJobsService
 from argus.backend.models.release_summary import ReleaseSummary, mark_release_summary_stale
 from argus.backend.models.web import ArgusRelease, ArgusGroup, ArgusTest, ReleaseDistinctVersions, ReleaseDistinctImages, ReleaseStatsSnapshot, invalidate_release_snapshots
 
@@ -110,8 +111,10 @@ class ReleaseManagerService:
         tests_to_change = ArgusTest.find(
             group_id=group_to_delete.id)
         if delete_tests:
-            for test in await tests_to_change.all():
+            deleted_tests = await tests_to_change.all()
+            for test in deleted_tests:
                 await test.delete()
+            await MonitoredJobsService().forget_tests([test.id for test in deleted_tests])
         else:
             new_group = await ArgusGroup.get(id=new_group_id)
             for test in await tests_to_change.all():
@@ -119,12 +122,14 @@ class ReleaseManagerService:
                 await test.save()
 
         await group_to_delete.delete()
+        await MonitoredJobsService().forget_groups([group_to_delete.id])
         await invalidate_release_snapshots(group_to_delete.release_id)
         return True
 
     async def delete_test(self, test_id: UUID) -> bool:
         test_to_delete = await ArgusTest.get(id=test_id)
         await test_to_delete.delete()
+        await MonitoredJobsService().forget_tests([test_to_delete.id])
         await invalidate_release_snapshots(test_to_delete.release_id)
         return True
 
@@ -211,8 +216,12 @@ class ReleaseManagerService:
         release_groups = ArgusGroup.find(release_id=release.id)
         release_tests = ArgusTest.find(release_id=release.id)
 
-        for entity in [*await release_groups.all(), *await release_tests.all()]:
+        deleted_groups = await release_groups.all()
+        deleted_tests = await release_tests.all()
+        for entity in [*deleted_groups, *deleted_tests]:
             await entity.delete()
+        await MonitoredJobsService().forget_tests([test.id for test in deleted_tests])
+        await MonitoredJobsService().forget_groups([group.id for group in deleted_groups])
 
         # Clean up denormalized index tables so no orphaned rows remain
         for row in await ReleaseDistinctVersions.find(release_id=release.id).all():
