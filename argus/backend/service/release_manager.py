@@ -117,9 +117,11 @@ class ReleaseManagerService:
             await MonitoredJobsService().forget_tests([test.id for test in deleted_tests])
         else:
             new_group = await ArgusGroup.get(id=new_group_id)
-            for test in await tests_to_change.all():
+            moved_tests = await tests_to_change.all()
+            for test in moved_tests:
                 test.group_id = new_group.id
                 await test.save()
+            await MonitoredJobsService().forget_exclusions([test.id for test in moved_tests])
 
         await group_to_delete.delete()
         await MonitoredJobsService().forget_groups([group_to_delete.id])

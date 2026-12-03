@@ -50,7 +50,8 @@ Select tests, or a group by the checkbox on its header, and press **Remove
 selected**. A selected group stops being monitored, and its tests lose
 their own entries and exclusions, on every page. A selected test of a group
 that stays monitored is excluded. Deleting a test, a group or a release in
-the release manager also removes it from the list.
+the release manager also removes it from the list. When a deleted group's
+tests move to another group, their exclusions are cleared.
 
 ## From the runs of a test
 
