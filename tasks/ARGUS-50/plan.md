@@ -1,0 +1,217 @@
+# ARGUS-50 — implementation plan
+
+**Spec:** `tasks/ARGUS-50/spec.md`
+
+A decision during the build that changes what the spec states updates the
+spec in the same commit. A line in its `Decisions` section records the
+decision when the Design section does not state the reason. This paragraph
+stays in every plan built from a spec.
+
+## Rules
+
+- Backend tests create and read rows through the API, never `Model.save()`
+  or `find()` in the test body. They need Docker; the fixtures start
+  ScyllaDB 2026.3.3 and vector-store 1.13.0.
+- Every import at module top. No comments that justify a change.
+- Raw CQL takes values through bind markers only; a table name comes from
+  the model, never from the request.
+- Svelte 5 runes. The DOM is reached through `bind:this`, never
+  `querySelector`. A badge carries a self-contained `text-bg-*` pair.
+- Frontend tests run under Node 22:
+  `npx -y node@22 node_modules/vitest/vitest.mjs run <paths>`.
+- Commits: `improvement(sct-events): ...`, `feature(sct-events): ...`,
+  `feature(frontend): ...`, `docs(sct-events): ...`, a body of 30 characters
+  or more, and `Task: ARGUS-50` as the last line. Stage by explicit path.
+  Commit through `uv run git commit`.
+
+## Task 1 — `sct_event` in the tablets keyspace
+
+**Files:**
+- Modify: `argus/backend/plugins/sct/testrun.py` (`SCTEvent.Settings`)
+- Create: `scripts/migration/migration_2026-12-03_copy_sct_event_to_tablets.py`
+- Test: `argus/backend/tests/sct_api/test_event_search.py`
+
+**Internals:**
+- `SCTEvent.Settings.keyspace = "argus_tablets"`, as in
+  `argus/backend/models/argus_ai.py`.
+- The script follows `migration_2026-10-19_copy_nemesis_to_v2.py`: a module
+  docstring with the runbook of the spec (sync-models, first pass, pause the
+  `process-event-queue` timer, flip, second pass, resume), `--run-id`,
+  progress every 5000 rows, and failed-row counts with a re-run hint.
+  - `SOURCE = f"{DB.config['SCYLLA_KEYSPACE_NAME']}.sct_event"`, and
+    `TARGET` from `SCTEvent._get_keyspace()` and `SCTEvent.table_name()`.
+    When the keyspaces are equal, it logs that and exits.
+  - It reads `SELECT *, WRITETIME(message) AS written FROM {SOURCE}`, or one
+    run's two-column partitions per severity with `--run-id`.
+  - For each row it builds
+    `INSERT INTO {TARGET} (<non-null columns>) VALUES (...) USING TIMESTAMP ?`,
+    prepared once per column set and cached, and runs the writes through
+    `gather_limited` in chunks of 500.
+
+- [ ] Write the failing test: `test_events_live_in_the_tablets_keyspace`
+      submits an event through `/event/submit` and finds it through
+      `GET /{run_id}/events/ERROR/get`. A second assertion reads
+      `DESCRIBE TABLE argus_tablets.sct_event` through the `argus_db`
+      session, the one schema check the API cannot make.
+- [ ] Run it and confirm the failure.
+- [ ] Set the keyspace, then write the script.
+- [ ] Dry-run the script on a throwaway vnodes keyspace on the dev cluster:
+      copy twice, compare the row counts of sampled runs, and check that a
+      `summary` written to the new table survives the second pass.
+- [ ] Run the verify sequence from the `Commands` section of `CLAUDE.md`.
+- [ ] Commit, with the boxes of this task checked.
+
+## Task 2 — Full-text index and the search API
+
+**Files:**
+- Modify: `argus/backend/plugins/sct/testrun.py` (`SCTEvent._sync_additional_rules`)
+- Modify: `argus/backend/plugins/sct/service.py` (`search_events` and helpers)
+- Modify: `argus/backend/plugins/sct/controller.py` (`EventSearchRequest`, route)
+- Modify: `argus/backend/tests/conftest.py` (wait for `fulltext_index` scans)
+- Test: `argus/backend/tests/sct_api/test_event_search.py`
+
+**Internals:**
+- `SCTEvent._sync_additional_rules(cls, session)` runs
+  `CREATE CUSTOM INDEX IF NOT EXISTS sct_event_message_fts_idx ON {keyspace}.{table} (message) USING 'fulltext_index'`.
+- `service.py`:
+  - `SEARCH_MAX_TERMS = 256` and
+    `SEARCH_COLUMNS = ("run_id", "severity", "ts", "event_id", "event_type", "message", "duplicate_id")`.
+  - `fulltext_query(query: str, phrase: bool) -> str` lowercases, keeps
+    `\w+` tokens, deduplicates and caps them without `phrase`, and quotes them
+    with it. It raises `DataValidationError("The query holds no word to search for")`
+    when no token is left.
+  - `SCTService.search_events(query, phrase=False, limit=200) -> dict` runs
+    `SELECT <columns> FROM <keyspace>.<table> WHERE BM25(message, ?) > 0 ORDER BY BM25(message, ?) LIMIT ?`
+    as a prepared statement through
+    `await_all_pages(ScyllaCluster.get().session.execute_async(...))`.
+    - An `InvalidRequest` whose message holds "still being constructed"
+      becomes `APIException("The event search index is still being built")`.
+    - Any other driver error becomes `SCTServiceException(...) from exc`.
+  - `_search_run_summaries(run_ids) -> dict[UUID, dict]` reads the run
+    columns with `select_rows(SCTTestRun.find(id=...), ...)` under
+    `gather_limited`, and the test names with `ArgusTest.find(id__in=batch)`
+    over `chunk`. A missing run is left out.
+  - The grouping keeps the first-seen order of the runs and the rank inside a
+    run.
+- `controller.py`:
+  - `EventSearchRequest(query: str = Field(min_length=1, max_length=20000), phrase: bool = False, limit: int = Field(200, ge=1, le=1000))`.
+  - `POST /events/search`, named `api.client_api.sct_api.sct_search_events`.
+- `conftest.py`: the index wait takes `"vector_index"` or `"fulltext_index"`.
+
+- [ ] Write the failing tests. Each search polls up to 60 s, as
+      `test_similar_events_realtime_finds_the_same_error_in_another_run` does.
+  - A unique marker word submitted in two runs is found, and the result is
+    grouped under both runs with `status`, `test_name` and `build_number`.
+  - With `phrase`, the words in another order are not found, and the phrase is.
+  - A query with only punctuation returns a `DataValidationError`.
+  - A query with `AND (`, `:` and `"` searches without an error.
+  - `fulltext_query` unit cases: lowercasing, deduplication, the cap, and
+    quoting.
+- [ ] Run them and confirm the failure.
+- [ ] Write the index, the service and the route.
+- [ ] Run the verify sequence from the `Commands` section of `CLAUDE.md`.
+- [ ] Commit, with the boxes of this task checked.
+
+## Task 3 — Ranked fuzzy filter on the run page
+
+**Files:**
+- Modify: `package.json`, `yarn.lock` (`@leeoniya/ufuzzy@1.0.19`)
+- Create: `frontend/TestRun/SCT/eventSearch.ts`
+- Modify: `frontend/TestRun/SCT/SctEvents.svelte` (`timeline`, the filter line, the `SctEvent`/`SctNemesis` props)
+- Modify: `frontend/TestRun/SCT/SctEvent.svelte` (drop `filterString`, `shouldFilter`, the wrapping `{#if}`)
+- Modify: `frontend/TestRun/SCT/SctNemesis.svelte` (drop `eventFilterString`)
+- Test: `frontend/TestRun/SCT/eventSearch.test.ts`, `frontend/TestRun/SCT/SctEvents.test.ts`
+
+**Internals:**
+- `rankEvents(events: SCTEvent[], query: string): SCTEvent[]` uses one
+  `new uFuzzy({ intraMode: 1 })` and runs
+  `search(messages, query, 3, 1000)`. It returns the events in `order`, or in
+  filter order when `order` is null.
+- `SctEvents.svelte`:
+  - `filterQuery = $derived(eventFilterString.trim())`.
+  - `timeline` is the ranked flat list of `TimelineEvent`s of the loaded
+    events when `filterQuery` is set, else `createTimeline(...)`.
+  - Under the input, `<div class="form-text">{n} matches · sorted by relevance</div>`.
+
+- [ ] Write the failing tests:
+  - `rankEvents`: the best match comes first, a typo and a reversed word
+    order still match, and an empty query is not ranked.
+  - `SctEvents`: typing reorders the cards best first and hides the
+    non-matches; clearing restores the time order.
+- [ ] Run them and confirm the failure.
+- [ ] Add the dependency, the helper, and the component changes.
+- [ ] Run the verify sequence from the `Commands` section of `CLAUDE.md`, and
+      `yarn build`.
+- [ ] Commit, with the boxes of this task checked.
+
+## Task 4 — Search by content
+
+**Files:**
+- Create: `frontend/TestRun/SCT/eventSelection.svelte.ts`
+- Create: `frontend/TestRun/SCT/SctContentSearch.svelte`
+- Modify: `frontend/TestRun/SCT/eventSearch.ts` (`contentQuery`)
+- Modify: `frontend/TestRun/SCT/SctEvent.svelte` (bind the `<pre>`s, the button)
+- Test: `frontend/TestRun/SCT/eventSearch.test.ts`, `frontend/TestRun/SCT/SctContentSearch.test.ts`
+
+**Internals:**
+- `eventSelection.svelte.ts` exports
+  `selection: { text: string, range: Range | null }` as module `$state`, and
+  `trackSelection()`. The latter adds one `document` `selectionchange`
+  listener on its first call, which copies `getSelection()` into the state.
+- `contentQuery(message: string): string` drops timestamps, UUIDs, IPv4
+  addresses, `0x` hex, plain numbers, and the values of `event_id=` and
+  `line_number=`, then collapses the whitespace.
+- `SctEvent.svelte` binds `messageEl` to the shown `<pre>`, calls
+  `trackSelection()` on mount, and derives
+  `selectedText = selection.range && messageEl?.contains(selection.range.commonAncestorContainer) ? selection.text.trim() : ""`.
+  It renders `<SctContentSearch {event} {selectedText} />` next to
+  `SctSimilarEvents`.
+- `SctContentSearch.svelte` takes the props `event` and `selectedText`:
+  - The button reads "Search by content", or "Search selection" when
+    `selectedText` is set.
+  - `open()` snapshots `query` and `phrase` from the table of the spec and
+    runs `search()`.
+  - `search()` posts `{query, phrase, limit: 200}` to
+    `/api/v1/client/sct/events/search`.
+  - `ModalWindow` uses `widthClass="w-75"`.
+  - The textarea is styled `field-sizing: content; width: 100%; height: auto; min-block-size: calc(1lh + 0.75rem); max-block-size: calc(10lh + 0.75rem)`.
+  - `onkeydown`: Enter without Shift, and not `isComposing`, runs `search()`.
+  - A run group shows the status badge (`StatusBadgeCSSClassMap`,
+    `titleCase`), the test name, `#build_number`, `timestampToISODate(start_time)`,
+    `scylla_version`, "this run" when `run_id` is the event's, and an
+    "Open run" link (`runUrl(build_id, build_number)`, `target="_blank"`).
+  - Each event shows its severity badge, event type, ts and message cut at
+    500 characters with an expand button. `expandedRuns` reveals
+    "N more in this run".
+  - Errors go through `sendMessage`, as in `SctSimilarEvents.svelte`.
+
+- [ ] Write the failing tests:
+  - `contentQuery` strips each volatile kind and keeps the words.
+  - `SctContentSearch`:
+    - The label switches when `selectedText` is given.
+    - Opening posts the selected text with `phrase: true`, or the cleaned
+      message with `phrase: false`.
+    - Runs render with their status lines and "N more in this run".
+    - Enter searches, and Shift+Enter does not.
+- [ ] Run them and confirm the failure.
+- [ ] Write the module, the component and the `SctEvent` wiring.
+- [ ] Run the verify sequence from the `Commands` section of `CLAUDE.md`, and
+      `yarn build`.
+- [ ] Check in Chrome on the dev server, at two widths:
+  - The label follows a selection.
+  - Clicking keeps the selection.
+  - The textarea grows with the text.
+  - The run links open.
+- [ ] Commit, with the boxes of this task checked.
+
+## Task 5 — Docs
+
+**Files:**
+- Modify: `docs/project/architecture.md` (the SCT event tables and the full-text index)
+- Modify: `argus/backend/plugins/sct/events/README.md` (tables, content search)
+- Modify: `docs/api_usage.md` (`POST /api/v1/client/sct/events/search`)
+- Modify: `docs/project/tech-stack.md` (coodie `~=1.9.3`)
+
+- [ ] Write the changes.
+- [ ] Run `uv run pre-commit run --all-files`.
+- [ ] Commit, with the boxes of this task checked.
