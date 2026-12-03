@@ -64,16 +64,6 @@ class MonitoredJobsService:
         test_ids.extend(test.id for test in view_tests if test.group_id not in view_groups)
 
         counts = {"tests": 0, "groups": 0, "already": 0, "skipped_disabled": 0}
-        groups = await _find_in(ArgusGroup, "id", group_ids)
-        enabled_groups = [group.id for group in groups if group.enabled]
-        counts["skipped_disabled"] += len(groups) - len(enabled_groups)
-        present = {row.group_id for row in await _find_in(ArgusMonitoredGroup, "group_id", enabled_groups)}
-        new_groups = [group_id for group_id in enabled_groups if group_id not in present]
-        await asyncio.gather(*(ArgusMonitoredGroup(group_id=group_id, added_by=user.id, source=source).save()
-                               for group_id in new_groups))
-        counts["groups"] = len(new_groups)
-        counts["already"] += len(present)
-
         tests = await _find_in(ArgusTest, "id", test_ids)
         enabled_tests = [test for test in tests if test.enabled]
         counts["skipped_disabled"] += len(tests) - len(enabled_tests)
@@ -83,6 +73,16 @@ class MonitoredJobsService:
             for test in enabled_tests))
         counts["tests"] = sum(changed)
         counts["already"] += len(changed) - sum(changed)
+
+        groups = await _find_in(ArgusGroup, "id", group_ids)
+        enabled_groups = [group.id for group in groups if group.enabled]
+        counts["skipped_disabled"] += len(groups) - len(enabled_groups)
+        present = {row.group_id for row in await _find_in(ArgusMonitoredGroup, "group_id", enabled_groups)}
+        new_groups = [group_id for group_id in enabled_groups if group_id not in present]
+        await asyncio.gather(*(ArgusMonitoredGroup(group_id=group_id, added_by=user.id, source=source).save()
+                               for group_id in new_groups))
+        counts["groups"] = len(new_groups)
+        counts["already"] += len(present)
         return counts
 
     async def remove(self, test_ids: list[UUID], group_ids: list[UUID]) -> dict[str, int]:
@@ -121,6 +121,10 @@ class MonitoredJobsService:
     async def forget_tests(self, test_ids: list[UUID]) -> None:
         rows = await _find_in(ArgusMonitoredTest, "test_id", test_ids)
         await asyncio.gather(*(row.delete() for row in rows))
+
+    async def forget_exclusions(self, test_ids: list[UUID]) -> None:
+        rows = await _find_in(ArgusMonitoredTest, "test_id", test_ids)
+        await asyncio.gather(*(row.delete() for row in rows if row.excluded))
 
     async def forget_groups(self, group_ids: list[UUID]) -> None:
         rows = await _find_in(ArgusMonitoredGroup, "group_id", group_ids)

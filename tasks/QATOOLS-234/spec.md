@@ -34,7 +34,7 @@ sequenceDiagram
     UI->>A: POST /monitored/add {test_ids, group_ids, plan_ids, view_ids}
     A->>S: add
     S->>DB: plans → tests + groups, views → groups + remaining tests
-    S->>DB: write group rows, write or clear test rows
+    S->>DB: write or clear test rows, then write group rows
     S-->>UI: {tests, groups, already, skipped_disabled}
 ```
 
@@ -88,9 +88,12 @@ Adding from the Admin Panel:
 | a disabled test or group | skipped, counted in `skipped_disabled` |
 | a test or group already monitored | left alone, counted in `already` |
 
-Removing a group deletes its group row and every test row of its tests,
-exclusions included. Removing a test switches it off. Deleting a test, a
-group or a release in the release manager deletes its rows.
+The tests are switched on before the group rows are written, so a test
+named next to its own group keeps its own row. Removing a group deletes its
+group row and every test row of its tests, exclusions included. Removing a
+test switches it off. Deleting a test, a group or a release in the release
+manager deletes its rows. Moving the tests of a deleted group into another
+group clears their exclusions, since they were left out of the old group.
 
 The Admin Panel section `/admin/autoinvestigation` lists the monitored and
 the excluded tests. They are grouped by release, then group, paginated on
@@ -123,7 +126,7 @@ CREATE TABLE argus_monitored_test_v1 (
     test_id uuid PRIMARY KEY,
     added_by uuid,
     added_at timestamp,
-    source text,     -- grid | search | runs | plan:<id> | view:<id>
+    source text,     -- grid | search | runs | include | plan:<id> | view:<id>
     excluded boolean -- true: left out of its monitored group
 );
 

@@ -380,3 +380,25 @@ of a monitored group can be excluded. This task reworks Tasks 1 and 2.
   and the new add and remove results.
 - [x] Run the verify sequence from the `Commands` section of `CLAUDE.md`.
 - [x] Commit, with the boxes of this task checked.
+
+## Task 12 — Review fixes
+
+**Files:**
+- Modify: `argus/backend/service/monitored_jobs.py`, `argus/backend/service/release_manager.py`
+- Modify: `frontend/AdminPanel/MonitoredJobs/MonitoredJobsManager.svelte`, `frontend/AdminPanel/MonitoredJobs/monitoredApi.ts`
+- Modify: `docs/monitored_jobs.md`, `tasks/QATOOLS-234/spec.md`
+- Test: the service, manager, pickers and toggle tests
+
+**Internals:**
+- `add` switches tests on before it writes group rows.
+- `forget_exclusions(test_ids)` runs when `delete_group` moves the tests.
+- The manager steps back to the last page when a load returns an empty
+  page past the first.
+- `hitToBody` adds the test of a run hit.
+- The toggle test checks that a parent click handler stays quiet.
+
+- [ ] Write the failing tests.
+- [ ] Run them and confirm the failure.
+- [ ] Write the smallest change that passes them.
+- [ ] Run the verify sequence from the `Commands` section of `CLAUDE.md`.
+- [ ] Commit, with the boxes of this task checked.

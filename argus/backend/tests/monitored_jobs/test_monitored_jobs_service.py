@@ -294,3 +294,33 @@ async def test_by_build_finds_a_test_and_refuses_an_unknown_one(release_manager_
     assert item["test_id"] == test.id
     with pytest.raises(MonitoredJobsException):
         await service.by_build("no/such/job")
+
+
+async def test_a_test_named_with_its_group_keeps_its_own_entry(release_manager_service, own_group):
+    service = MonitoredJobsService()
+    named = await make_test(release_manager_service, own_group)
+
+    result = await service.add(g.user, **add_kwargs(test_ids=[named.id], group_ids=[own_group.id]))
+    await service.remove(test_ids=[], group_ids=[own_group.id])
+
+    assert result == {"tests": 1, "groups": 1, "already": 0, "skipped_disabled": 0}
+    assert (await service.state(named.id))["monitored"] is False
+
+
+async def test_moving_tests_out_of_a_deleted_group_clears_their_exclusions(release_manager_service, release,
+                                                                          own_group):
+    service = MonitoredJobsService()
+    target = await release_manager_service.create_group(f"mon_target_{time.time_ns()}", "target",
+                                                        build_system_id=f"{release.name}/target",
+                                                        release_id=release.id)
+    excluded = await make_test(release_manager_service, own_group)
+    direct = await make_test(release_manager_service, own_group)
+    await service.add(g.user, **add_kwargs(test_ids=[direct.id]))
+    await service.add(g.user, **add_kwargs(group_ids=[own_group.id, target.id]))
+    await service.set_state(g.user, excluded.id, monitored=False)
+
+    await release_manager_service.delete_group(own_group.id, delete_tests=False, new_group_id=target.id)
+
+    moved = await service.state(excluded.id)
+    assert (moved["monitored"], moved["excluded"], moved["group"]["id"]) == (True, False, target.id)
+    assert (await service.state(direct.id))["monitored"] is True
