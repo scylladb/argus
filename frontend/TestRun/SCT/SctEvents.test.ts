@@ -30,7 +30,7 @@ const EVENTS_BY_SEVERITY: Record<string, SCTEvent[]> = {
     WARNING: [EARLIER_WARNING],
 };
 
-function mockFetch(eventSummaries: boolean | null = true) {
+function mockFetch(eventSummaries: boolean | null = true, eventsBySeverity: Record<string, SCTEvent[]> = EVENTS_BY_SEVERITY) {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
         const url = String(input);
         let response: unknown = [];
@@ -41,7 +41,7 @@ function mockFetch(eventSummaries: boolean | null = true) {
             response = 1;
         } else {
             const match = url.match(/\/events\/(\w+)\/get/);
-            if (match) response = EVENTS_BY_SEVERITY[match[1]] ?? [];
+            if (match) response = eventsBySeverity[match[1]] ?? [];
         }
         return { json: async () => ({ status: "ok", response }) } as Response;
     });
@@ -49,6 +49,11 @@ function mockFetch(eventSummaries: boolean | null = true) {
 
 function card(eventId: string): HTMLElement | null {
     return document.querySelector(`.sct-event-${eventId}`);
+}
+
+function cardOrder(): string[] {
+    return Array.from(document.querySelectorAll<HTMLElement>("[class*='sct-event-']"))
+        .map((element) => Array.from(element.classList).find((name) => name.startsWith("sct-event-"))!.slice("sct-event-".length));
 }
 
 function cardBody(eventId: string): string {
@@ -101,5 +106,46 @@ describe("SctEvents", () => {
 
         expect(cardBody("error-1")).toContain("error original text");
         expect(cardBody("warning-1")).toContain("warning original text");
+    });
+
+    describe("filter", () => {
+        const STALL = makeEvent("stall", "ERROR", "2026-11-19T12:00:00Z", "Reactor stalled for 512 ms on shard 3", null);
+        const SEMAPHORE = makeEvent("semaphore", "ERROR", "2026-11-19T12:01:00Z", "reader concurrency semaphore timed out", null);
+        const MENTION = makeEvent("mention", "CRITICAL", "2026-11-19T12:02:00Z", "slow compaction near a reactor that never stalled", null);
+
+        async function renderFiltered() {
+            mockFetch(false, { ERROR: [STALL, SEMAPHORE], CRITICAL: [MENTION] });
+            renderEvents();
+            await waitFor(() => expect(cardOrder()).toEqual(["stall", "semaphore", "mention"]));
+            return screen.getByPlaceholderText("Filter events...");
+        }
+
+        it("lists the matching events best first", async () => {
+            const input = await renderFiltered();
+
+            await fireEvent.input(input, { target: { value: "reactor stalled" } });
+
+            await waitFor(() => expect(cardOrder()).toEqual(["stall", "mention"]));
+            expect(screen.getByText(/2 matches · sorted by relevance/)).toBeTruthy();
+        });
+
+        it("tolerates a typo", async () => {
+            const input = await renderFiltered();
+
+            await fireEvent.input(input, { target: { value: "semaphroe" } });
+
+            await waitFor(() => expect(cardOrder()).toEqual(["semaphore"]));
+        });
+
+        it("restores the time order when the filter is cleared", async () => {
+            const input = await renderFiltered();
+            await fireEvent.input(input, { target: { value: "reactor stalled" } });
+            await waitFor(() => expect(cardOrder()).toEqual(["stall", "mention"]));
+
+            await fireEvent.input(input, { target: { value: "" } });
+
+            await waitFor(() => expect(cardOrder()).toEqual(["stall", "semaphore", "mention"]));
+            expect(screen.queryByText(/sorted by relevance/)).toBeNull();
+        });
     });
 });
