@@ -34,7 +34,6 @@ function renderEvent(showSummaries: boolean, summary: string | null = SUMMARY) {
             options: {},
             issueAttach: vi.fn(),
             refreshIssues: vi.fn(),
-            filterString: "",
             duplicateIdShowTable: {},
             showSummaries,
         },

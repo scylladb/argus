@@ -141,16 +141,16 @@ stays in every plan built from a spec.
     events when `filterQuery` is set, else `createTimeline(...)`.
   - Under the input, `<div class="form-text">{n} matches · sorted by relevance</div>`.
 
-- [ ] Write the failing tests:
+- [x] Write the failing tests:
   - `rankEvents`: the best match comes first, a typo and a reversed word
     order still match, and an empty query is not ranked.
   - `SctEvents`: typing reorders the cards best first and hides the
     non-matches; clearing restores the time order.
-- [ ] Run them and confirm the failure.
-- [ ] Add the dependency, the helper, and the component changes.
-- [ ] Run the verify sequence from the `Commands` section of `CLAUDE.md`, and
+- [x] Run them and confirm the failure.
+- [x] Add the dependency, the helper, and the component changes.
+- [x] Run the verify sequence from the `Commands` section of `CLAUDE.md`, and
       `yarn build`.
-- [ ] Commit, with the boxes of this task checked.
+- [x] Commit, with the boxes of this task checked.
 
 ## Task 4 — Search by content
 

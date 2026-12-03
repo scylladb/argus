@@ -23,11 +23,10 @@
         options: Options,
         issueAttach: (url: string) => void,
         refreshIssues: () => void,
-        filterString: string,
         duplicateIdShowTable: { [key: string]: boolean },
         showSummaries: boolean,
     }
-    let { event, focusDuplicate, duplicateIdShowTable = $bindable() ,run, issues, refreshIssues, filterState, options, issueAttach, filterString = $bindable(), showSummaries}: Props = $props();
+    let { event, focusDuplicate, duplicateIdShowTable = $bindable() ,run, issues, refreshIssues, filterState, options, issueAttach, showSummaries}: Props = $props();
     const MESSAGE_CUTOFF = 600;
     const SHORT_MESSAGE_LEN = 500;
     let showingIssueTable = $state(false);
@@ -163,15 +162,6 @@
     let fullMessage = $state(false);
     let parsedMessage = $derived(parseEventMessage(event.message));
 
-    const shouldFilter = function (filterString: string) {
-        if (!filterString) return false;
-        try {
-            return !(new RegExp(filterString.toLowerCase()).test((event.message.toLowerCase() ?? "")));
-        } catch {
-            return false;
-        }
-    };
-
     type ParsedFields = Record<string, string>;
 
     interface ParsedMessage {
@@ -301,7 +291,6 @@
 {/if}
 
 
-{#if !shouldFilter(filterString)}
 <div class:highlight={highlighting}>
     <div class:d-none={shouldHideDuplicate(event)} class="sct-event-{event.event_id} ms-3 rounded overflow-hidden shadow-sm severity-border-{event.severity.toLowerCase()}">
         <div class:duplicate={isDuplicate(event)} class="border-bottom bg-titlebar text-light p-1">
@@ -386,7 +375,6 @@
         </div>
     </div>
 </div>
-{/if}
 
 
 <style>
