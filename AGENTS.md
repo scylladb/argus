@@ -90,11 +90,13 @@ If the `argus` binary is not in `PATH`, install it before proceeding with any CL
 ## Skills
 
 AI agent skills live in `skills/` and provide task-specific guidance with structured workflows.
+Claude Code loads the skills in `.claude/skills/` for the developers of this repository.
 
 | Skill            | Description                                                           | Path                               |
 | ---------------- | --------------------------------------------------------------------- | ---------------------------------- |
 | designing-skills | Meta-skill for creating and structuring new AI agent skills           | `skills/designing-skills/SKILL.md` |
 | managing-argus-release-plans | Create/update Argus release test plans, map Confluence test-plan docs to Argus tests, manage label-based test triggering | `skills/managing-argus-release-plans/SKILL.md` |
+| argus-incident | Explain an Argus production failure from the journal downloaded with `/qatools-ops:download-logs` | `.claude/skills/argus-incident/SKILL.md` |
 
 ## Implementation Plans
 
