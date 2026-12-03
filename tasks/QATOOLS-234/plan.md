@@ -67,7 +67,7 @@ stays in every plan built from a spec.
 - [x] Run them and confirm the failure.
 - [x] Write the smallest change that passes them.
 - [x] Run the verify sequence from the `Commands` section of `CLAUDE.md`.
-- [ ] Commit, with the boxes of this task checked.
+- [x] Commit, with the boxes of this task checked.
 
 ## Task 2 — Job items, the list, by-build, and summary
 
@@ -121,7 +121,7 @@ stays in every plan built from a spec.
 - [ ] Run them and confirm the failure.
 - [x] Write the smallest change that passes them.
 - [x] Run the verify sequence from the `Commands` section of `CLAUDE.md`.
-- [ ] Commit, with the boxes of this task checked.
+- [x] Commit, with the boxes of this task checked.
 
 ## Task 3 — The routes
 
@@ -286,7 +286,7 @@ of a monitored group can be excluded. This task reworks Tasks 1 and 2.
   `{monitored, through_group, excluded, group}`.
 - `forget_groups` is called from `delete_group` and `delete_release`.
 
-- [ ] Write the failing tests:
+- [x] Write the failing tests:
   - A test added to a monitored group later is monitored.
   - Excluding a test of a monitored group hides it from Zeus, and the admin
     list shows it as excluded.
@@ -295,10 +295,10 @@ of a monitored group can be excluded. This task reworks Tasks 1 and 2.
   - Deleting a group forgets its row.
   - A plan add stores the plan's groups as group rows.
   - A disabled group is skipped.
-- [ ] Run them and confirm the failure.
-- [ ] Write the smallest change that passes them.
-- [ ] Run the verify sequence from the `Commands` section of `CLAUDE.md`.
-- [ ] Commit, with the boxes of this task checked.
+- [x] Run them and confirm the failure.
+- [x] Write the smallest change that passes them.
+- [x] Run the verify sequence from the `Commands` section of `CLAUDE.md`.
+- [x] Commit, with the boxes of this task checked.
 
 ## Task 8 — The toggle routes
 
@@ -311,13 +311,13 @@ of a monitored group can be excluded. This task reworks Tasks 1 and 2.
 `MonitorStateRequest {monitored: bool}`. Both take
 `Depends(api_current_user)`.
 
-- [ ] Write the failing tests:
+- [x] Write the failing tests:
   - A normal user switches a test on and off.
   - A normal user excludes a test of a monitored group.
   - The call fails with no user.
-- [ ] Run them and confirm the failure.
-- [ ] Write the smallest change that passes them.
-- [ ] Run the verify sequence from the `Commands` section of `CLAUDE.md`.
+- [x] Run them and confirm the failure.
+- [x] Write the smallest change that passes them.
+- [x] Run the verify sequence from the `Commands` section of `CLAUDE.md`.
 - [ ] Commit, with the boxes of this task checked.
 
 ## Task 9 — The admin list shows groups and exclusions
@@ -337,12 +337,12 @@ of a monitored group can be excluded. This task reworks Tasks 1 and 2.
   posts `add` with its test id. It has no checkbox.
 - `describeAdd` reads the new result shape.
 
-- [ ] Write the failing tests:
+- [x] Write the failing tests:
   - A whole group shows its badge.
   - An excluded row's Include posts the test id.
-- [ ] Run them and confirm the failure.
-- [ ] Write the smallest change that passes them.
-- [ ] Run the verify sequence from the `Commands` section of `CLAUDE.md`.
+- [x] Run them and confirm the failure.
+- [x] Write the smallest change that passes them.
+- [x] Run the verify sequence from the `Commands` section of `CLAUDE.md`.
 - [ ] Commit, with the boxes of this task checked.
 
 ## Task 10 — The toggle on the runs header
@@ -361,13 +361,13 @@ of a monitored group can be excluded. This task reworks Tasks 1 and 2.
 - `title` and `aria-label` name the state, and the group when the state
   comes from it.
 
-- [ ] Write the failing tests:
+- [x] Write the failing tests:
   - It shows the state.
   - A click posts the opposite state and swaps the icon label.
   - The tooltip names the group for a test monitored through its group.
-- [ ] Run them and confirm the failure.
-- [ ] Write the smallest change that passes them.
-- [ ] Run the verify sequence from the `Commands` section of `CLAUDE.md`.
+- [x] Run them and confirm the failure.
+- [x] Write the smallest change that passes them.
+- [x] Run the verify sequence from the `Commands` section of `CLAUDE.md`.
 - [ ] Commit, with the boxes of this task checked.
 
 ## Task 11 — Docs for groups, exclusions and the toggle
@@ -376,7 +376,7 @@ of a monitored group can be excluded. This task reworks Tasks 1 and 2.
 - Modify: `docs/monitored_jobs.md`
 - Modify: `docs/api_usage.md`
 
-- [ ] Describe group rows, exclusions, the runs toggle, the toggle routes,
+- [x] Describe group rows, exclusions, the runs toggle, the toggle routes,
   and the new add and remove results.
-- [ ] Run the verify sequence from the `Commands` section of `CLAUDE.md`.
+- [x] Run the verify sequence from the `Commands` section of `CLAUDE.md`.
 - [ ] Commit, with the boxes of this task checked.
