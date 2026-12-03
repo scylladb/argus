@@ -249,7 +249,7 @@ stays in every plan built from a spec.
 - [x] Write the docs: the admin section, the expansion rules, and the
   three Zeus routes with the job item.
 - [x] Run the verify sequence from the `Commands` section of `CLAUDE.md`.
-- [ ] Commit, with the boxes of this task checked.
+- [x] Commit, with the boxes of this task checked.
 
 ## Task 7 — Group rows that follow the group, and exclusions
 
@@ -379,4 +379,4 @@ of a monitored group can be excluded. This task reworks Tasks 1 and 2.
 - [x] Describe group rows, exclusions, the runs toggle, the toggle routes,
   and the new add and remove results.
 - [x] Run the verify sequence from the `Commands` section of `CLAUDE.md`.
-- [ ] Commit, with the boxes of this task checked.
+- [x] Commit, with the boxes of this task checked.
