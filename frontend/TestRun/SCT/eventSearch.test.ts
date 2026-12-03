@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { rankEvents } from "./eventSearch";
+import { contentQuery, rankEvents } from "./eventSearch";
 import type { SCTEvent } from "./SctEvents.svelte";
 
 function makeEvent(eventId: string, message: string): SCTEvent {
@@ -40,5 +40,29 @@ describe("rankEvents", () => {
 
     it("finds nothing for a query that matches no event", () => {
         expect(rankEvents([STALL, SEMAPHORE], "gossip")).toEqual([]);
+    });
+});
+
+describe("contentQuery", () => {
+    it("drops the parts that differ between two occurrences of an error", () => {
+        const message = "2026-11-30 09:39:01.816 <2026-11-30 09:39:00.000>: (CassandraStressLogEvent Severity.ERROR) "
+            + "period_type=one-time event_id=8719469b-b258-4601-bc72-a259c0d29ef9 line_number=68806 "
+            + "node=Node raft-loader-node-70e3e314-1 [18.203.102.252 | 10.4.1.149] at 0x7f3a2c001d40 took 512 ms";
+
+        const query = contentQuery(message);
+
+        for (const volatile of ["2026", "09:39", "event_id", "8719469b", "a259c0d29ef9", "line_number", "68806",
+            "70e3e314", "18.203", "10.4.1.149", "0x7f3a2c001d40", "512"]) {
+            expect(query).not.toContain(volatile);
+        }
+        for (const word of ["CassandraStressLogEvent", "Severity.ERROR", "period_type=one-time", "raft-loader-node", "took ms"]) {
+            expect(query).toContain(word);
+        }
+        expect(query).not.toMatch(/\s{2}/);
+        expect(query.split(" ").every((token) => /\w/.test(token))).toBe(true);
+    });
+
+    it("keeps words with digits that are not identifiers", () => {
+        expect(contentQuery("std::bad_alloc in shard3 via sstable_v2")).toBe("std::bad_alloc in shard3 via sstable_v2");
     });
 });

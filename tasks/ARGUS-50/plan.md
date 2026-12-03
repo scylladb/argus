@@ -167,8 +167,9 @@ stays in every plan built from a spec.
   `trackSelection()`. The latter adds one `document` `selectionchange`
   listener on its first call, which copies `getSelection()` into the state.
 - `contentQuery(message: string): string` drops timestamps, UUIDs, IPv4
-  addresses, `0x` hex, plain numbers, and the values of `event_id=` and
-  `line_number=`, then collapses the whitespace.
+  addresses, `0x` hex, hex identifiers of eight or more characters, plain
+  numbers, and the `event_id=` and `line_number=` pairs, then the tokens left
+  without a word character.
 - `SctEvent.svelte` binds `messageEl` to the shown `<pre>`, calls
   `trackSelection()` on mount, and derives
   `selectedText = selection.range && messageEl?.contains(selection.range.commonAncestorContainer) ? selection.text.trim() : ""`.
@@ -188,29 +189,31 @@ stays in every plan built from a spec.
     `titleCase`), the test name, `#build_number`, `timestampToISODate(start_time)`,
     `scylla_version`, "this run" when `run_id` is the event's, and an
     "Open run" link (`runUrl(build_id, build_number)`, `target="_blank"`).
-  - Each event shows its severity badge, event type, ts and message cut at
-    500 characters with an expand button. `expandedRuns` reveals
+  - Each event shows its severity badge, event type, ts, a
+    `{words} of {of} words · {percent}%` badge, and its message cut at 500
+    characters with an expand button. `expandedRuns` reveals
     "N more in this run".
   - Errors go through `sendMessage`, as in `SctSimilarEvents.svelte`.
 
-- [ ] Write the failing tests:
+- [x] Write the failing tests:
   - `contentQuery` strips each volatile kind and keeps the words.
   - `SctContentSearch`:
     - The label switches when `selectedText` is given.
     - Opening posts the selected text with `phrase: true`, or the cleaned
       message with `phrase: false`.
-    - Runs render with their status lines and "N more in this run".
+    - Runs render with their status lines, the word-match badge, and
+      "N more in this run".
     - Enter searches, and Shift+Enter does not.
-- [ ] Run them and confirm the failure.
-- [ ] Write the module, the component and the `SctEvent` wiring.
-- [ ] Run the verify sequence from the `Commands` section of `CLAUDE.md`, and
+- [x] Run them and confirm the failure.
+- [x] Write the module, the component and the `SctEvent` wiring.
+- [x] Run the verify sequence from the `Commands` section of `CLAUDE.md`, and
       `yarn build`.
-- [ ] Check in Chrome on the dev server, at two widths:
+- [x] Check in Chrome on the dev server, at two widths:
   - The label follows a selection.
   - Clicking keeps the selection.
   - The textarea grows with the text.
   - The run links open.
-- [ ] Commit, with the boxes of this task checked.
+- [x] Commit, with the boxes of this task checked.
 
 ## Task 5 — Docs
 
