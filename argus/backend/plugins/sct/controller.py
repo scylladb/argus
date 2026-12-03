@@ -89,6 +89,12 @@ class SimilarRunsInfoRequest(BaseModel):
     run_ids: list[UUID]
 
 
+class EventSearchRequest(BaseModel):
+    query: str = Field(min_length=1, max_length=20000)
+    phrase: bool = False
+    limit: int = Field(200, ge=1, le=1000)
+
+
 @router.post("/{run_id}/packages/submit", name="api.client_api.sct_api.sct_submit_packages")
 async def sct_submit_packages(run_id: UUID, payload: PackagesSubmitRequest,
                         user: User = Depends(api_current_user)):
@@ -394,6 +400,15 @@ async def sct_get_similar_events_realtime(run_id: UUID, payload: SimilarEventReq
         ts=payload.ts,
         limit=payload.limit
     )
+    return APIResponse({
+        "status": "ok",
+        "response": result
+    })
+
+
+@router.post("/events/search", name="api.client_api.sct_api.sct_search_events")
+async def sct_search_events(payload: EventSearchRequest, user: User = Depends(api_current_user)):
+    result = await SCTService.search_events(query=payload.query, phrase=payload.phrase, limit=payload.limit)
     return APIResponse({
         "status": "ok",
         "response": result

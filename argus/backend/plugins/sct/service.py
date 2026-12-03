@@ -1,6 +1,7 @@
 import asyncio
 import base64
 from dataclasses import dataclass
+import functools
 import hashlib
 import inspect
 import itertools
@@ -12,8 +13,9 @@ from time import time
 from typing import TypedDict
 from uuid import UUID
 from xml.etree import ElementTree
-from cassandra import DriverException
-from cassandra.cluster import NoHostAvailable
+from cassandra import DriverException, InvalidRequest
+from cassandra.cluster import NoHostAvailable, Session
+from cassandra.query import PreparedStatement
 from cassandra.util import uuid_from_time
 from coodie.batch import AsyncBatchQuery
 from coodie.exceptions import DocumentNotFound
@@ -21,7 +23,9 @@ from coodie.exceptions import DocumentNotFound
 from argus.backend.models.github_issue import GithubIssue, IssueLink
 from argus.backend.models.jira import JiraIssue
 from argus.backend.models.release_summary import mark_release_summary_stale
-from argus.backend.models.web import ArgusEventTypes, CriticalEventEmbeddings, ErrorEventEmbeddings, User
+from argus.backend.db import ScyllaCluster, await_all_pages
+from argus.backend.error_handlers import APIException, DataValidationError
+from argus.backend.models.web import ArgusEventTypes, ArgusTest, CriticalEventEmbeddings, ErrorEventEmbeddings, User
 from argus.backend.models.argus_ai import SCTErrorEventEmbedding, SCTCriticalEventEmbedding
 from argus.backend.plugins.sct.events.processor import QueuedEvent
 from argus.backend.plugins.sct.testrun import (
@@ -46,7 +50,7 @@ from argus.backend.plugins.sct.udt import (
 )
 from argus.backend.service.cost_rollup_service import CostRollupService
 from argus.backend.service.event_service import EventService
-from argus.backend.util.common import chunk, gather_limited
+from argus.backend.util.common import chunk, gather_limited, select_rows
 from argus.common.enums import NemesisStatus, ResourceState, TestStatus
 from argus.common.utils import clamp_ts_to_milliseconds
 
@@ -55,8 +59,62 @@ MAX_SIMILARS = 20
 CONDITIONAL_WRITE_ATTEMPTS = 5
 
 
+SEARCH_MAX_TERMS = 256
+SEARCH_COLUMNS = ("run_id", "severity", "ts", "event_id", "event_type", "message", "duplicate_id")
+SEARCH_RUN_COLUMNS = ("id", "test_id", "build_id", "build_number", "status", "start_time", "scylla_version")
+
+
 class SCTServiceException(Exception):
     pass
+
+
+def query_words(text: str) -> list[str]:
+    return re.findall(r"\w+", text.lower())
+
+
+def fulltext_query(query: str, phrase: bool) -> str:
+    """Turn free text into a full-text query made of its lowercased words."""
+    terms = query_words(query)
+    if not terms:
+        raise DataValidationError("The query holds no word to search for")
+    if phrase:
+        return f'"{" ".join(terms)}"'
+    return " ".join(list(dict.fromkeys(terms))[:SEARCH_MAX_TERMS])
+
+
+def word_match(terms: list[str], message: str) -> dict:
+    words = set(query_words(message))
+    return {"words": sum(term in words for term in terms), "of": len(terms)}
+
+
+@functools.cache
+def search_statement(session: Session) -> PreparedStatement:
+    table = f"{SCTEvent._get_keyspace()}.{SCTEvent.table_name()}"
+    return session.prepare(
+        f"SELECT {', '.join(SEARCH_COLUMNS)} FROM {table} "
+        "WHERE BM25(message, ?) > 0 ORDER BY BM25(message, ?) LIMIT ?"
+    )
+
+
+async def search_run_summaries(run_ids: list[UUID]) -> dict[UUID, dict]:
+    found = await gather_limited(select_rows(SCTTestRun.find(id=run_id), *SEARCH_RUN_COLUMNS) for run_id in run_ids)
+    runs = {rows[0]["id"]: rows[0] for rows in found if rows}
+    test_names = {}
+    for batch in chunk({run["test_id"] for run in runs.values()}):
+        test_names.update({test.id: test.name for test in await ArgusTest.find(id__in=batch).only("id", "name").all()})
+    return {
+        run_id: {
+            "run_id": run_id,
+            "test_id": run["test_id"],
+            "test_name": test_names.get(run["test_id"]),
+            "status": run["status"],
+            "build_id": run["build_id"],
+            "build_number": run["build_number"],
+            "start_time": run["start_time"],
+            "scylla_version": run["scylla_version"],
+        }
+        for run_id, run in runs.items()
+    }
 
 
 @dataclass(init=True, repr=True)
@@ -787,6 +845,29 @@ class SCTService:
             LOGGER.error(f"Error fetching similar events: {e}", exc_info=True)
             raise SCTServiceException(
                 f"Failed to fetch similar events: {str(e)}")
+
+    @staticmethod
+    async def search_events(query: str, phrase: bool = False, limit: int = 200) -> dict:
+        search = fulltext_query(query, phrase)
+        session = ScyllaCluster.get().session
+        try:
+            rows = await await_all_pages(session.execute_async(search_statement(session), (search, search, limit)))
+        except InvalidRequest as exc:
+            if "still being constructed" in str(exc):
+                raise APIException("The event search index is still being built") from exc
+            raise SCTServiceException(f"Failed to search events: {exc}") from exc
+        terms = list(dict.fromkeys(query_words(query)))[:SEARCH_MAX_TERMS]
+        events_by_run: dict[UUID, list[dict]] = {}
+        for row in rows:
+            events_by_run.setdefault(row["run_id"], []).append({**row, "match": word_match(terms, row["message"])})
+        runs = await search_run_summaries(list(events_by_run))
+        return {
+            "runs": [
+                {"run": runs[run_id], "events": events}
+                for run_id, events in events_by_run.items()
+                if run_id in runs
+            ]
+        }
 
     @staticmethod
     async def get_similar_runs_info(run_ids: list[UUID]):

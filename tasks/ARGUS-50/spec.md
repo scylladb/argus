@@ -118,7 +118,10 @@ matching and rarer words it contains, the higher it ranks. With the flag the
 tokens form one quoted phrase.
 
 The API groups the ranked events by run, in the order of each run's best
-event, and keeps the rank inside a run. The modal shows one group per run:
+event, and keeps the rank inside a run. Each event carries how many of the
+query's distinct words its message holds, out of how many, and the modal shows
+it beside the event as `14 of 15 words · 93%`. The rank stays the BM25 order;
+the count tells the user how close an event is, which a rank alone does not. The modal shows one group per run:
 the status line, the best event, and the rest of the run's events behind
 "N more in this run". The group of the run the user is on is labelled
 "this run".
@@ -188,7 +191,8 @@ The response, in the usual `APIResponse` envelope:
             "event_id": "8719469b-b258-4601-bc72-a259c0d29ef9",
             "event_type": "CassandraStressLogEvent",
             "message": "2026-11-30 09:39:01.816: (CassandraStressLogEvent Severity.ERROR) ...",
-            "duplicate_id": null
+            "duplicate_id": null,
+            "match": {"words": 5, "of": 6}
           }
         ]
       }
@@ -219,8 +223,9 @@ class SCTService:
 ## Deferred work
 
 - Drop the old `sct_event` in the main keyspace once the new one is verified.
-- Highlight the matched words in a result, through `BM25_HIGHLIGHT()`, when a
-  ScyllaDB release ships it.
+- Show the BM25 score of each result through `SELECT bm25(...)`, and highlight
+  the matched words through `BM25_HIGHLIGHT()`. ScyllaDB 2026.4 ships both;
+  production runs 2026.3.
 - Limit a search to a test, a release or a severity, once ScyllaDB accepts a
   restriction beside `BM25()`. The response keeps the run fields this needs.
 
@@ -237,5 +242,8 @@ class SCTService:
 - Search results are grouped by run. (spec)
 - The API keeps only word tokens, with a phrase flag, rather than passing the
   query syntax through. (spec)
+- Each result reports the share of the query's words its message holds, not a
+  BM25 score: ScyllaDB 2026.3 cannot select the score, and the share reads as
+  similarity. (build)
 - The search button is offered for every severity, unlike "Find Similar
   Events", because the full-text index covers every event. (spec)
