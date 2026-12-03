@@ -93,8 +93,8 @@ EMAIL_ENABLED: false
 JOB_VALIDITY_PERIOD_DAYS: 30
 ```
 
-The keyspace is `argus_tablets`: the AI embedding models are bound to that
-name, and the local setup keeps every table in one keyspace.
+The keyspace is `argus_tablets`: the AI embedding models and the SCT events
+are bound to that name, and the local setup keeps every table in one keyspace.
 
 **`GITHUB_ENABLED: false` / `JIRA_ENABLED: false`** disables all remote
 calls to GitHub issue tracking and Jira respectively. In this mode no

@@ -222,7 +222,8 @@ stays in every plan built from a spec.
 - Modify: `argus/backend/plugins/sct/events/README.md` (tables, content search)
 - Modify: `docs/api_usage.md` (`POST /api/v1/client/sct/events/search`)
 - Modify: `docs/project/tech-stack.md` (coodie `~=1.9.3`)
+- Modify: `docs/dev-setup.md` (the SCT events are bound to `argus_tablets` too)
 
-- [ ] Write the changes.
-- [ ] Run `uv run pre-commit run --all-files`.
-- [ ] Commit, with the boxes of this task checked.
+- [x] Write the changes.
+- [x] Run `uv run pre-commit run --all-files`.
+- [x] Commit, with the boxes of this task checked.
