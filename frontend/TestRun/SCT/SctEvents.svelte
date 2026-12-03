@@ -282,12 +282,13 @@
     }
 
     const rankTimeline = function(events: EventStore, query: string) {
-        return rankEvents(Object.values(events).flat(), query)
-            .map((event) => new TimelineEvent(TimelineEventType.Event, event, Date.parse(event.ts), event.severity));
+        const byTime = Object.values(events).flat().sort((l, r) => Date.parse(l.ts) - Date.parse(r.ts));
+        return rankEvents(byTime, query)
+            ?.map((event) => new TimelineEvent(TimelineEventType.Event, event, Date.parse(event.ts), event.severity)) ?? null;
     }
 
-    let filterQuery = $derived(eventFilterString.trim());
-    let timeline: TimelineEvent[] = $derived(filterQuery ? rankTimeline(events, filterQuery) : createTimeline(nemeses, events, eventDisplayMode));
+    let rankedTimeline = $derived(eventFilterString.trim() ? rankTimeline(events, eventFilterString.trim()) : null);
+    let timeline: TimelineEvent[] = $derived(rankedTimeline ?? createTimeline(nemeses, events, eventDisplayMode));
 
     const fetchPreferences = async function () {
         try {
@@ -338,7 +339,7 @@
         <div class="d-flex align-items-center mb-2">
             <div class="flex-fill">
                 <input class="form-control" type="text" placeholder="Filter events..." bind:value={eventFilterString} />
-                {#if filterQuery}
+                {#if rankedTimeline}
                     <div class="form-text">{timeline.length} {timeline.length === 1 ? "match" : "matches"} · sorted by relevance</div>
                 {/if}
             </div>

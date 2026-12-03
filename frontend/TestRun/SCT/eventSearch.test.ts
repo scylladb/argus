@@ -41,6 +41,23 @@ describe("rankEvents", () => {
     it("finds nothing for a query that matches no event", () => {
         expect(rankEvents([STALL, SEMAPHORE], "gossip")).toEqual([]);
     });
+
+    it("lists the matches of a long query in word order first", () => {
+        const inOrder = makeEvent("in-order", "Reactor stalled for 512 ms on shard 3 node-2");
+        const shuffled = makeEvent("shuffled", "node-2 shard 3 was slow and its reactor finally stalled");
+
+        expect(ids(rankEvents([shuffled, SEMAPHORE, inOrder], "reactor stalled shard node")!)).toEqual(["in-order", "shuffled"]);
+    });
+
+    it("ranks more than a thousand matches", () => {
+        const many = Array.from({ length: 1500 }, (_, index) => makeEvent(`e${index}`, `slow reactor on node-${index}, compaction finally stalled`));
+
+        expect(rankEvents([...many, STALL], "reactor stalled")![0].event_id).toBe("stall");
+    });
+
+    it("ranks nothing for a query without a word", () => {
+        expect(rankEvents([STALL, SEMAPHORE], ":: --")).toBeNull();
+    });
 });
 
 describe("contentQuery", () => {
@@ -60,6 +77,15 @@ describe("contentQuery", () => {
         }
         expect(query).not.toMatch(/\s{2}/);
         expect(query.split(" ").every((token) => /\w/.test(token))).toBe(true);
+    });
+
+    it("keeps the first 256 distinct words of a long message", () => {
+        const message = Array.from({ length: 400 }, (_, index) => `word${"abcdefghij"[index % 10]}${"klmnopqrst"[Math.floor(index / 10) % 10]}${"uvwxyz"[Math.floor(index / 100)]}`).join(" ");
+
+        const words = contentQuery(message).split(" ");
+
+        expect(new Set(words).size).toBe(256);
+        expect(words[0]).toBe(message.split(" ")[0]);
     });
 
     it("keeps words with digits that are not identifiers", () => {

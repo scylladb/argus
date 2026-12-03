@@ -137,6 +137,16 @@ describe("SctEvents", () => {
             await waitFor(() => expect(cardOrder()).toEqual(["semaphore"]));
         });
 
+        it("keeps the timeline for a query without a word", async () => {
+            const input = await renderFiltered();
+
+            await fireEvent.input(input, { target: { value: ":: --" } });
+
+            await waitFor(() => expect(input).toHaveProperty("value", ":: --"));
+            expect(cardOrder()).toEqual(["stall", "semaphore", "mention"]);
+            expect(screen.queryByText(/sorted by relevance/)).toBeNull();
+        });
+
         it("restores the time order when the filter is cleared", async () => {
             const input = await renderFiltered();
             await fireEvent.input(input, { target: { value: "reactor stalled" } });

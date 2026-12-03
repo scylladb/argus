@@ -4,6 +4,7 @@ import { render, screen, cleanup, fireEvent, waitFor, within } from "@testing-li
 vi.mock("../../Stores/AlertStore", () => ({ sendMessage: vi.fn() }));
 
 import SctContentSearch from "./SctContentSearch.svelte";
+import { sendMessage } from "../../Stores/AlertStore";
 import type { SCTEvent } from "./SctEvents.svelte";
 
 function makeEvent(runId: string, eventId: string, ts: string, message: string, words = 5): SCTEvent & { match: { words: number; of: number } } {
@@ -137,5 +138,33 @@ describe("SctContentSearch", () => {
 
         await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
         expect(postedBodies(fetchMock)[1].body).toEqual({ query: "bad_alloc", phrase: false, limit: 200 });
+    });
+
+    it("cuts a long selection to the length the API accepts", async () => {
+        const fetchMock = mockSearch();
+        render(SctContentSearch, { props: { event: EVENT, selectedText: "semaphore ".repeat(3000) } });
+
+        await fireEvent.click(screen.getByRole("button", { name: /Search selection/ }));
+
+        await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+        expect(postedBodies(fetchMock)[0].body.query.length).toBe(20000);
+    });
+
+    it("drops the error of a search that a newer one replaced", async () => {
+        let failFirst: (value: Response) => void = () => {};
+        const fetchMock = vi.spyOn(globalThis, "fetch")
+            .mockImplementationOnce(() => new Promise<Response>((resolve) => (failFirst = resolve)))
+            .mockImplementation(async () => ({ json: async () => ({ status: "ok", response: RESULT }) }) as Response);
+        render(SctContentSearch, { props: { event: EVENT, selectedText: "" } });
+        await fireEvent.click(screen.getByRole("button", { name: /Search by content/ }));
+        await fireEvent.keyDown(screen.getByRole("textbox", { name: "Query" }), { key: "Enter" });
+        await screen.findAllByRole("region");
+
+        failFirst({ json: async () => ({ status: "error", response: { message: "The event search index is still being built" } }) } as Response);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        expect(sendMessage).not.toHaveBeenCalled();
+        expect(screen.getAllByRole("region")).toHaveLength(2);
     });
 });
