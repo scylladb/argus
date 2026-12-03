@@ -41,25 +41,26 @@ stays in every plan built from a spec.
   - `SOURCE = f"{DB.config['SCYLLA_KEYSPACE_NAME']}.sct_event"`, and
     `TARGET` from `SCTEvent._get_keyspace()` and `SCTEvent.table_name()`.
     When the keyspaces are equal, it logs that and exits.
-  - It reads `SELECT *, WRITETIME(message) AS written FROM {SOURCE}`, or one
-    run's two-column partitions per severity with `--run-id`.
+  - It reads the model's columns and `WRITETIME(message) AS written` from
+    `{SOURCE}`, or one run's partitions, one per severity, with `--run-id`.
   - For each row it builds
     `INSERT INTO {TARGET} (<non-null columns>) VALUES (...) USING TIMESTAMP ?`,
-    prepared once per column set and cached, and runs the writes through
-    `gather_limited` in chunks of 500.
+    prepared once per column set and cached, and runs the writes through the
+    driver's `execute_concurrent` in chunks of 500, on the synchronous session
+    the precedent script uses.
 
-- [ ] Write the failing test: `test_events_live_in_the_tablets_keyspace`
+- [x] Write the failing test: `test_events_live_in_the_tablets_keyspace`
       submits an event through `/event/submit` and finds it through
       `GET /{run_id}/events/ERROR/get`. A second assertion reads
-      `DESCRIBE TABLE argus_tablets.sct_event` through the `argus_db`
+      `system_schema.tables` for `argus_tablets` through the `argus_db`
       session, the one schema check the API cannot make.
-- [ ] Run it and confirm the failure.
-- [ ] Set the keyspace, then write the script.
-- [ ] Dry-run the script on a throwaway vnodes keyspace on the dev cluster:
+- [x] Run it and confirm the failure.
+- [x] Set the keyspace, then write the script.
+- [x] Dry-run the script on a throwaway vnodes keyspace on the dev cluster:
       copy twice, compare the row counts of sampled runs, and check that a
       `summary` written to the new table survives the second pass.
-- [ ] Run the verify sequence from the `Commands` section of `CLAUDE.md`.
-- [ ] Commit, with the boxes of this task checked.
+- [x] Run the verify sequence from the `Commands` section of `CLAUDE.md`.
+- [x] Commit, with the boxes of this task checked.
 
 ## Task 2 — Full-text index and the search API
 

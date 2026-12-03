@@ -119,6 +119,7 @@ class SCTEvent(Document):
 
     class Settings:
         name = "sct_event"
+        keyspace = "argus_tablets"
 
 
 class SCTUnprocessedEvent(Document):
