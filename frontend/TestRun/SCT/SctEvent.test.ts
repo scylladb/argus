@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent } from "@testing-library/svelte";
+import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/svelte";
 
 vi.mock("../../Stores/AlertStore", () => ({ sendMessage: vi.fn() }));
 
@@ -119,5 +119,39 @@ describe("SctEvent summary view", () => {
             .find((button) => !button.closest(".btn-group"));
         await fireEvent.click(copyButton!);
         expect(writeText).toHaveBeenCalledWith(MESSAGE);
+    });
+});
+
+describe("SctEvent search by content", () => {
+    function select(node: Node) {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const current = document.getSelection()!;
+        current.removeAllRanges();
+        current.addRange(range);
+        document.dispatchEvent(new Event("selectionchange"));
+    }
+
+    afterEach(() => {
+        document.getSelection()?.removeAllRanges();
+        document.dispatchEvent(new Event("selectionchange"));
+    });
+
+    it("offers to search the selection made inside the message", async () => {
+        renderEvent(false);
+        expect(screen.getByRole("button", { name: /Search by content/ })).toBeTruthy();
+
+        select(document.querySelector("pre")!.firstChild!);
+
+        await waitFor(() => expect(screen.getByRole("button", { name: /Search selection/ })).toBeTruthy());
+    });
+
+    it("ignores a selection outside the message", async () => {
+        renderEvent(false);
+
+        select(screen.getByText("DatabaseLogEvent"));
+
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(screen.getByRole("button", { name: /Search by content/ })).toBeTruthy();
     });
 });

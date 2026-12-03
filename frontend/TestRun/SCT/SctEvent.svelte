@@ -5,6 +5,8 @@
     import Fa from "svelte-fa";
     import { faClipboard, faClock, faCopy, faPlus, faSearch, faServer, faSpider, faTable } from "@fortawesome/free-solid-svg-icons";
     import SctSimilarEvents from "./SctSimilarEvents.svelte";
+    import SctContentSearch from "./SctContentSearch.svelte";
+    import { selection, trackSelection } from "./eventSelection.svelte";
     import { sendMessage } from "../../Stores/AlertStore";
     import type { GithubSubtype, JiraSubtype } from "../../Github/Issues.svelte";
     import type { SCTTestRun } from "../TestRun.svelte";
@@ -37,6 +39,10 @@
     let summaryChoice: boolean | null = $state(null);
     let hasSummary = $derived(!!event.summary);
     let summaryView = $derived(hasSummary && (summaryChoice ?? showSummaries));
+    let messageEl: HTMLElement | undefined = $state();
+    let selectedText = $derived(
+        selection.range && messageEl?.contains(selection.range.commonAncestorContainer) ? selection.text.trim() : ""
+    );
 
 
     const sliceMessage = function (message: string): string {
@@ -175,6 +181,7 @@
     }
 
     onMount(async () => {
+        trackSelection();
         if (event.duplicate_id && typeof duplicateIdShowTable[event.duplicate_id] !== "boolean") duplicateIdShowTable[event.duplicate_id] = false;
     })
 </script>
@@ -322,6 +329,7 @@
                 {#if !isDuplicate(event)}
                     <SctSimilarEvents {event} runId={event.run_id} issueAttach={issueAttach}/>
                 {/if}
+                <SctContentSearch {event} {selectedText} />
             </div>
             <div class="d-flex flex-wrap">
                 {#if event.nemesis_name}
@@ -368,9 +376,9 @@
                 </div>
             {/if}
             {#if summaryView}
-                <pre class="font-monospace p-2 rounded m-1 bg-light-two" style="white-space: pre-wrap !important">{event.summary}</pre>
+                <pre bind:this={messageEl} class="font-monospace p-2 rounded m-1 bg-light-two" style="white-space: pre-wrap !important">{event.summary}</pre>
             {:else}
-                <pre class="font-monospace p-2 rounded m-1 bg-light-two" style="white-space: pre-wrap !important">{sliceMessage(event.message)} {#if event.message.length > MESSAGE_CUTOFF}<button class="btn btn-sm btn-light" onclick={() => fullMessage = !fullMessage}>{#if fullMessage}X{:else}...{/if}</button>{/if}</pre>
+                <pre bind:this={messageEl} class="font-monospace p-2 rounded m-1 bg-light-two" style="white-space: pre-wrap !important">{sliceMessage(event.message)} {#if event.message.length > MESSAGE_CUTOFF}<button class="btn btn-sm btn-light" onclick={() => fullMessage = !fullMessage}>{#if fullMessage}X{:else}...{/if}</button>{/if}</pre>
             {/if}
         </div>
     </div>
