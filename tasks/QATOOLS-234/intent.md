@@ -60,7 +60,11 @@ Argus resolves a build to a run only with a build number,
 ## What good looks like
 
 - An admin enables or disables autoinvestigation for a test or a group from
-  the Admin Panel. Enabling a group enables each of its tests.
+  the Admin Panel. Enabling a group enables each of its tests, including a
+  test added to the group later. A single test of a monitored group can be
+  left out.
+- Any user turns autoinvestigation on or off for one test from the header
+  of its runs.
 - An admin adds every test of a release plan or of a view in one step, picks
   tests and groups from the release grid, or picks them from search.
 - The list is paginated and shows each test with its group, release, Argus
@@ -76,6 +80,3 @@ Argus resolves a build to a run only with a build number,
 
 - The Zeus change that reads the list instead of the file.
 - A release-level switch.
-- Following a group: a test added to a group after the group was enabled is
-  not monitored automatically.
-- Controls outside the Admin Panel, such as a switch on the test page.

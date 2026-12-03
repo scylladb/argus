@@ -56,7 +56,7 @@ stays in every plan built from a spec.
   ids of the tests it deletes), and from `delete_release` (with the release
   tests).
 
-- [ ] Write the failing tests:
+- [x] Write the failing tests:
   - A group add stores each enabled test and counts a disabled one in
     `skipped_disabled`.
   - A plan add includes the plan's group tests.
@@ -64,9 +64,9 @@ stays in every plan built from a spec.
   - A second add counts `already`.
   - A remove by group drops every test of the group.
   - `delete_test` and `delete_group` drop the rows.
-- [ ] Run them and confirm the failure.
-- [ ] Write the smallest change that passes them.
-- [ ] Run the verify sequence from the `Commands` section of `CLAUDE.md`.
+- [x] Run them and confirm the failure.
+- [x] Write the smallest change that passes them.
+- [x] Run the verify sequence from the `Commands` section of `CLAUDE.md`.
 - [ ] Commit, with the boxes of this task checked.
 
 ## Task 2 — Job items, the list, by-build, and summary
@@ -109,7 +109,7 @@ stays in every plan built from a spec.
     through `TestRunService().get_plugin(test.plugin_name)`.
   - The run `url` is `{base}/test/{build_id}/{build_number}`.
 
-- [ ] Write the failing tests:
+- [x] Write the failing tests:
   - An item derives `jenkins_url` from `JENKINS_URL` when
     `build_system_url` is empty.
   - `list_items` pages and filters by release and query.
@@ -119,8 +119,8 @@ stays in every plan built from a spec.
     refuses 101 ids.
   - `by_build` raises on an unknown id.
 - [ ] Run them and confirm the failure.
-- [ ] Write the smallest change that passes them.
-- [ ] Run the verify sequence from the `Commands` section of `CLAUDE.md`.
+- [x] Write the smallest change that passes them.
+- [x] Run the verify sequence from the `Commands` section of `CLAUDE.md`.
 - [ ] Commit, with the boxes of this task checked.
 
 ## Task 3 — The routes
@@ -146,7 +146,7 @@ stays in every plan built from a spec.
   - `POST /monitored/remove`, named `admin.admin_api.remove_monitored_jobs`,
     with body `RemoveMonitoredJobsRequest`.
 
-- [ ] Write the failing tests:
+- [x] Write the failing tests:
   - Add a group through the admin route. List it with paging.
   - Read it from `/api/v1/jobs/monitored`.
   - Look it up by build id.
@@ -156,8 +156,8 @@ stays in every plan built from a spec.
     `normal_user_identity` pattern).
   - `anon_client` with no token gets 403 on `/api/v1/jobs/monitored`.
 - [ ] Run them and confirm the failure.
-- [ ] Write the smallest change that passes them.
-- [ ] Run the verify sequence from the `Commands` section of `CLAUDE.md`.
+- [x] Write the smallest change that passes them.
+- [x] Run the verify sequence from the `Commands` section of `CLAUDE.md`.
 - [ ] Commit, with the boxes of this task checked.
 
 ## Task 4 — The Admin Panel list
@@ -188,14 +188,14 @@ stays in every plan built from a spec.
 - The pager shows Prev, the numbered pages and Next. It takes `page`,
   `pages` and `onPage`.
 
-- [ ] Write the failing tests:
+- [x] Write the failing tests:
   - The manager renders the items of page 1.
   - Next requests `offset=50`.
   - A group checkbox puts the group in the remove body.
   - Remove posts `{test_ids, group_ids}`.
 - [ ] Run them and confirm the failure.
-- [ ] Write the smallest change that passes them.
-- [ ] Run the verify sequence from the `Commands` section of `CLAUDE.md`.
+- [x] Write the smallest change that passes them.
+- [x] Run the verify sequence from the `Commands` section of `CLAUDE.md`.
 - [ ] Commit, with the boxes of this task checked.
 
 ## Task 5 — The add pickers
@@ -204,6 +204,7 @@ stays in every plan built from a spec.
 - Create: `frontend/AdminPanel/MonitoredJobs/AddFromGrid.svelte`
 - Create: `frontend/AdminPanel/MonitoredJobs/AddFromPlan.svelte`
 - Create: `frontend/AdminPanel/MonitoredJobs/AddFromView.svelte`
+- Create: `frontend/AdminPanel/MonitoredJobs/PickList.svelte` (the checkbox card list both dialogs share)
 - Modify: `frontend/AdminPanel/MonitoredJobs/MonitoredJobsManager.svelte`
 - Test: `frontend/AdminPanel/MonitoredJobs/AddPickers.test.ts`
 
@@ -229,12 +230,12 @@ stays in every plan built from a spec.
   - `onPick` adds a test or group hit with `source: "search"`.
   - A release hit sends an info message and adds nothing.
 
-- [ ] Write the failing tests:
+- [x] Write the failing tests:
   - Each dialog posts the expected body.
   - The search refuses a release hit.
 - [ ] Run them and confirm the failure.
-- [ ] Write the smallest change that passes them.
-- [ ] Run the verify sequence from the `Commands` section of `CLAUDE.md`.
+- [x] Write the smallest change that passes them.
+- [x] Run the verify sequence from the `Commands` section of `CLAUDE.md`.
 - [ ] Commit, with the boxes of this task checked.
 
 ## Task 6 — Docs
@@ -245,7 +246,137 @@ stays in every plan built from a spec.
 - Modify: `docs/INDEX.md` (`Reference Documents`)
 - Modify: `docs/project/architecture.md` (external integrations: Zeus reads the list)
 
-- [ ] Write the docs: the admin section, the expansion rules, and the
+- [x] Write the docs: the admin section, the expansion rules, and the
   three Zeus routes with the job item.
+- [x] Run the verify sequence from the `Commands` section of `CLAUDE.md`.
+- [ ] Commit, with the boxes of this task checked.
+
+## Task 7 — Group rows that follow the group, and exclusions
+
+The spec changed during the build: a group is stored as a group, and a test
+of a monitored group can be excluded. This task reworks Tasks 1 and 2.
+
+**Files:**
+- Modify: `argus/backend/models/monitored.py`
+- Modify: `argus/backend/models/web.py` (`USED_MODELS`)
+- Modify: `argus/backend/service/monitored_jobs.py`
+- Modify: `argus/backend/service/release_manager.py`
+- Test: `argus/backend/tests/monitored_jobs/test_monitored_jobs_service.py`
+
+**Internals:**
+- `ArgusMonitoredTest.excluded: bool = False`.
+- `ArgusMonitoredGroup`:
+  - Fields: `group_id` (`PrimaryKey`), `added_by`, `added_at`, `source`.
+  - `Settings.name = "argus_monitored_group_v1"`.
+- `_Snapshot`, read once per call:
+  - `test_rows` and `group_rows`, each read in full.
+  - The tests of the monitored groups, found by `group_id__in` with
+    `allow_filtering()`, bounded by the monitored groups.
+  - The tests of the test rows.
+  - It works out `monitored`, `through_group` and `excluded` per test, as
+    in the spec flowchart.
+- `_switch(user, test, on, source)` applies the On/Off table of the spec.
+  `add`, `remove` and `set_state` share it.
+- `add` writes a group row per enabled group. Plans give their groups. A
+  view gives `view.group_ids`, plus its tests outside those groups.
+  Returns `{tests, groups, already, skipped_disabled}`.
+- `remove` returns `{tests, groups}`. A removed group deletes its row and
+  the test rows of its current tests.
+- `state(test_id)` and `set_state(user, test_id, monitored)` return
+  `{monitored, through_group, excluded, group}`.
+- `forget_groups` is called from `delete_group` and `delete_release`.
+
+- [ ] Write the failing tests:
+  - A test added to a monitored group later is monitored.
+  - Excluding a test of a monitored group hides it from Zeus, and the admin
+    list shows it as excluded.
+  - Switching it on again clears the exclusion.
+  - Removing a group clears its exclusions.
+  - Deleting a group forgets its row.
+  - A plan add stores the plan's groups as group rows.
+  - A disabled group is skipped.
+- [ ] Run them and confirm the failure.
+- [ ] Write the smallest change that passes them.
+- [ ] Run the verify sequence from the `Commands` section of `CLAUDE.md`.
+- [ ] Commit, with the boxes of this task checked.
+
+## Task 8 — The toggle routes
+
+**Files:**
+- Modify: `argus/backend/controller/jobs_api.py`
+- Test: `argus/backend/tests/monitored_jobs/test_monitored_jobs_api.py`
+
+**Internals:** `GET /monitor/{test_id}` (`api.jobs_api.monitor_state`) and
+`POST /monitor/{test_id}` (`api.jobs_api.set_monitor_state`), with body
+`MonitorStateRequest {monitored: bool}`. Both take
+`Depends(api_current_user)`.
+
+- [ ] Write the failing tests:
+  - A normal user switches a test on and off.
+  - A normal user excludes a test of a monitored group.
+  - The call fails with no user.
+- [ ] Run them and confirm the failure.
+- [ ] Write the smallest change that passes them.
+- [ ] Run the verify sequence from the `Commands` section of `CLAUDE.md`.
+- [ ] Commit, with the boxes of this task checked.
+
+## Task 9 — The admin list shows groups and exclusions
+
+**Files:**
+- Modify: `frontend/AdminPanel/MonitoredJobs/monitoredApi.ts`
+- Modify: `frontend/AdminPanel/MonitoredJobs/MonitoredGroupBlock.svelte`
+- Modify: `frontend/AdminPanel/MonitoredJobs/MonitoredTestRow.svelte`
+- Modify: `frontend/AdminPanel/MonitoredJobs/MonitoredJobsManager.svelte`
+- Test: `frontend/AdminPanel/MonitoredJobs/MonitoredJobsManager.test.ts`
+
+**Internals:**
+- `JobItem` gains `through_group` and `excluded`.
+- `JobGroup.whole` is true when the group is monitored. The group header
+  shows a "Whole group" badge.
+- An excluded row shows an "Excluded" badge and an Include button, which
+  posts `add` with its test id. It has no checkbox.
+- `describeAdd` reads the new result shape.
+
+- [ ] Write the failing tests:
+  - A whole group shows its badge.
+  - An excluded row's Include posts the test id.
+- [ ] Run them and confirm the failure.
+- [ ] Write the smallest change that passes them.
+- [ ] Run the verify sequence from the `Commands` section of `CLAUDE.md`.
+- [ ] Commit, with the boxes of this task checked.
+
+## Task 10 — The toggle on the runs header
+
+**Files:**
+- Create: `frontend/WorkArea/MonitorToggle.svelte`
+- Modify: `frontend/WorkArea/TestRuns.svelte` (left of the settings button, for every user)
+- Test: `frontend/WorkArea/MonitorToggle.test.ts`
+
+**Internals:**
+- `MonitorToggle` takes `testId`.
+- It reads `GET /api/v1/jobs/monitor/{testId}` on mount. A click posts the
+  opposite state and stops the click from reaching the header, which would
+  otherwise collapse.
+- The icon is `faBell` when monitored and `faBellSlash` when not.
+- `title` and `aria-label` name the state, and the group when the state
+  comes from it.
+
+- [ ] Write the failing tests:
+  - It shows the state.
+  - A click posts the opposite state and swaps the icon label.
+  - The tooltip names the group for a test monitored through its group.
+- [ ] Run them and confirm the failure.
+- [ ] Write the smallest change that passes them.
+- [ ] Run the verify sequence from the `Commands` section of `CLAUDE.md`.
+- [ ] Commit, with the boxes of this task checked.
+
+## Task 11 — Docs for groups, exclusions and the toggle
+
+**Files:**
+- Modify: `docs/monitored_jobs.md`
+- Modify: `docs/api_usage.md`
+
+- [ ] Describe group rows, exclusions, the runs toggle, the toggle routes,
+  and the new add and remove results.
 - [ ] Run the verify sequence from the `Commands` section of `CLAUDE.md`.
 - [ ] Commit, with the boxes of this task checked.
