@@ -122,7 +122,7 @@ The rows of `.claude/settings.json`:
 ```json
 {
   "permissions": {
-    "allow": ["Bash(make -C * download-logs *)", "Bash(grep *)"]
+    "allow": ["Bash(make -C * download-logs *)", "Bash(cat)", "Bash(grep *)"]
   },
   "enabledPlugins": { "qatools-sdlc@qatools": true, "qatools-ops@qatools": true }
 }
