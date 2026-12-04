@@ -22,7 +22,7 @@ LOGGER = logging.getLogger(__name__)
 
 class EstimatedCostRequest(BaseModel):
     value: float = Field(ge=0, allow_inf_nan=False)
-    unpriced: list[Annotated[str, StringConstraints(min_length=1)]] = []
+    unpriced: list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]] = []
 
 
 class CostItemRequest(BaseModel):

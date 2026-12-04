@@ -185,7 +185,7 @@ Type: application/json
 | Parameter | Type | Description |
 | --------- | ---- | ------------|
 | value          | number     | Estimated cost of the run in USD. Zero or more, and finite            |
-| unpriced          | string[], optional     | Roles the producer could not price, such as `db`. Each not empty. A repeated role is stored once            |
+| unpriced          | string[], optional     | Roles the producer could not price, such as `db`. Each not blank; surrounding spaces are trimmed. A repeated role is stored once            |
 
 Example payload:
 
