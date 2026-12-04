@@ -257,7 +257,9 @@ GET /api/v1/cost/run/{run_id}
 Reads the cost of one run. A figure that was never reported is `null`, never
 zero. Items are sorted by category, then by name. `estimate_unpriced` lists
 the roles a partial estimate left unpriced; it is empty for a complete
-estimate and when no estimate was reported.
+estimate and when no estimate was reported. `actual_cost` is the sum of the
+items. It stays `null` until an item arrives, also after the run ends, and
+never takes the estimate.
 
 ```json
 {
