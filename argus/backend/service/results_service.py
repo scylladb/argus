@@ -629,7 +629,7 @@ class ResultsService:
         test_ids = await self._exclude_disabled_tests(test_ids)
         rows_per_test = await gather_limited(
             select_rows(plugin.model.find(test_id=test_id), "id", "status", "investigation_status",
-                        "test_name", "build_id", "build_number", "test_method", "started_by")
+                        "build_id", "build_number", "test_method", "started_by")
             for test_id in test_ids)
         packages_by_run = await SCTPackage.for_runs(
             row["id"] for rows in rows_per_test for row in rows
@@ -666,7 +666,7 @@ class ResultsService:
 
                 if str(test_id) not in test_info:
                     test_info[str(test_id)] = {
-                        'name': row['test_name'],
+                        'name': row['build_id'].rsplit('/', 1)[-1],
                         'build_id': row['build_id']
                     }
 

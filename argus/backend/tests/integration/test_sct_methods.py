@@ -6,9 +6,7 @@ screenshots, junit reports, run configs, and email reports.
 
 Verification goes through the client's own getters where one exists
 (get_resources, get_resource, get_nemeses) and through the backend API
-otherwise. submit_performance_results is deliberately not covered: the
-performance tracking on SCTTestRun is deprecated and excluded from the
-backend suite as well (see argus/backend/tests/sct_api/test_sct_api.py).
+otherwise.
 
 Tunnel behavior is out of scope (unit-tested in argus/client/tests).
 """

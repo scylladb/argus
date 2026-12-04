@@ -3,7 +3,7 @@ from typing import Any
 from uuid import UUID
 from dataclasses import asdict
 from argus.common.email import RawAttachment, ReportSection, ReportSectionShortHand
-from argus.common.sct_types import GeminiResultsRequest, PerformanceResultsRequest, RawEventPayload
+from argus.common.sct_types import GeminiResultsRequest, RawEventPayload
 from argus.common.enums import ResourceState, TestStatus
 from argus.client.base import ArgusClient
 from argus.client.sct.types import EventsInfo, LogLink, Package
@@ -27,7 +27,6 @@ class ArgusSCTClient(ArgusClient):
         UPDATE_SHARDS_FOR_RESOURCE = "/sct/$id/resource/$name/shards"
         SUBMIT_NEMESIS = "/sct/$id/nemesis/submit"
         SUBMIT_GEMINI_RESULTS = "/sct/$id/gemini/submit"
-        SUBMIT_PERFORMANCE_RESULTS = "/sct/$id/performance/submit"
         FINALIZE_NEMESIS = "/sct/$id/nemesis/finalize"
         GET_NEMESIS = "/sct/$id/nemesis/get"
         SUBMIT_EVENTS = "/sct/$id/events/submit"
@@ -229,20 +228,6 @@ class ArgusSCTClient(ArgusClient):
             body={
                 **self.generic_body,
                 "gemini_data": gemini_data,
-            }
-        )
-        self.check_response(response)
-
-    def submit_performance_results(self, performance_results: PerformanceResultsRequest) -> None:
-        """
-            Submits results of a performance run. Things such as throughput stats, overall and per op
-        """
-        response = self.post(
-            endpoint=self.Routes.SUBMIT_PERFORMANCE_RESULTS,
-            location_params={"id": str(self.run_id)},
-            body={
-                **self.generic_body,
-                "performance_results": performance_results,
             }
         )
         self.check_response(response)

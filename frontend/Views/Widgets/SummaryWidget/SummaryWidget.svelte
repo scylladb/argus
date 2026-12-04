@@ -44,7 +44,7 @@
     let selectedVersionItem = $state({});
     type TestInfo = {
         build_id: string;
-        name: string | null;
+        name: string;
     };
 
 
@@ -53,20 +53,12 @@
     });
 
     /**
-     * Assigns a name to each test if it is null and sorts the test info by test name.
+     * Sorts the test info by test name.
      *
-     * @param data - The test info data to process and sort.
-     * @returns The processed and sorted test info data.
+     * @param data - The test info data to sort.
+     * @returns The sorted test info data.
      */
-    function assignAndSortTestInfo(data: Record<string, TestInfo>): Record<string, TestInfo> {
-
-        Object.entries(data).forEach(([key, value]) => {
-            if (value.name === null) {
-                const parts = value.build_id.split("/");
-                value.name = parts[parts.length - 1];
-            }
-        });
-
+    function sortTestInfo(data: Record<string, TestInfo>): Record<string, TestInfo> {
         const sortedEntries = Object.entries(data).sort(([, a], [, b]) => {
             if (a.name && b.name) {
                 return a.name.localeCompare(b.name);
@@ -81,7 +73,7 @@
         const response = await fetch(`/api/v1/views/widgets/summary/versioned_runs?view_id=${dashboardObject.id}`);
         const responseJson = await response.json();
         versioned_runs = responseJson.response.versions;
-        test_info = assignAndSortTestInfo(responseJson.response.test_info);
+        test_info = sortTestInfo(responseJson.response.test_info);
         versions = Object.keys(versioned_runs);
         versionItems = versions.map((version, index) => ({
             value: index,

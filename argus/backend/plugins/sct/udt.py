@@ -50,20 +50,3 @@ class NodeDescription(UserType):
 
     class Settings:
         __type_name__ = "nodedescription"
-
-
-class PerformanceHDRHistogram(UserType):
-    start_time: Optional[int] = None
-    percentile_90: Optional[float] = None
-    percentile_50: Optional[float] = None
-    percentile_99_999: Optional[float] = None
-    percentile_95: Optional[float] = None
-    end_time: Optional[float] = None
-    percentile_99_99: Optional[float] = None
-    percentile_99: Optional[float] = None
-    stddev: Optional[float] = None
-    percentile_99_9: Optional[float] = None
-
-    class Settings:
-        # cqlengine derived this name without the HDR/Histogram word split
-        __type_name__ = "performance_hdrhistogram"
