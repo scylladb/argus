@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from typing import Annotated, ClassVar, Iterable, Optional
 from uuid import UUID, uuid4
 
+from cassandra.cluster import Session
 from pydantic import Field
 from coodie import Ascii, ClusteringKey, Double, Frozen, Indexed, PrimaryKey
 from coodie.exceptions import DocumentNotFound
@@ -119,6 +120,14 @@ class SCTEvent(Document):
 
     class Settings:
         name = "sct_event"
+        keyspace = "argus_tablets"
+
+    @classmethod
+    def _sync_additional_rules(cls, session: Session):
+        table = f"{cls._get_keyspace()}.{cls.table_name()}"
+        session.execute(
+            f"CREATE CUSTOM INDEX IF NOT EXISTS {cls.table_name()}_message_fts_idx ON {table} (message) "
+            "USING 'fulltext_index'")
 
 
 class SCTUnprocessedEvent(Document):

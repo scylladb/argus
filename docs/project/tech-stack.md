@@ -76,7 +76,7 @@ skip logic for it, so every run needs Docker.
 
 - **Type**: wide-column. No joins and no unique constraints.
 - **Driver**: `scylla-driver >= 3.29.4`.
-- **Document mapper**: `coodie >= 1.7.3`. Models under `argus/backend/models/`
+- **Document mapper**: `coodie ~= 1.9.3`. Models under `argus/backend/models/`
   extend `coodie.sync.Document` and declare keys with `@PrimaryKey()`,
   `@ClusteringKey()` and `@Indexed()`.
 - **Session setup**: `argus/backend/db.py` opens the session through

@@ -83,6 +83,7 @@
     import SctNemesis from "./SctNemesis.svelte";
     import { NemesisStatusBg, NemesisStatuses, TestStatus } from "../../Common/TestStatus";
     import type { GithubSubtype, JiraSubtype } from "../../Github/Issues.svelte";
+    import { rankEvents } from "./eventSearch";
 
     interface Props {
         testRun: SCTTestRun,
@@ -280,7 +281,14 @@
         return timeline;
     }
 
-    let timeline: TimelineEvent[] = $derived(createTimeline(nemeses, events, eventDisplayMode));
+    const rankTimeline = function(events: EventStore, query: string) {
+        const byTime = Object.values(events).flat().sort((l, r) => Date.parse(l.ts) - Date.parse(r.ts));
+        return rankEvents(byTime, query)
+            ?.map((event) => new TimelineEvent(TimelineEventType.Event, event, Date.parse(event.ts), event.severity)) ?? null;
+    }
+
+    let rankedTimeline = $derived(eventFilterString.trim() ? rankTimeline(events, eventFilterString.trim()) : null);
+    let timeline: TimelineEvent[] = $derived(rankedTimeline ?? createTimeline(nemeses, events, eventDisplayMode));
 
     const fetchPreferences = async function () {
         try {
@@ -331,6 +339,9 @@
         <div class="d-flex align-items-center mb-2">
             <div class="flex-fill">
                 <input class="form-control" type="text" placeholder="Filter events..." bind:value={eventFilterString} />
+                {#if rankedTimeline}
+                    <div class="form-text">{timeline.length} {timeline.length === 1 ? "match" : "matches"} · sorted by relevance</div>
+                {/if}
             </div>
             {#if eventDisplayMode === "nemesis"}
                 <div class="ms-2 flex-fill">
@@ -364,13 +375,13 @@
             {#if event.type == TimelineEventType.Event}
                 {#if severityFilter[event.severity]}
                     <div class="mb-2">
-                        <SctEvent {focusDuplicate} bind:this={eventMap[event.event.event_id]} bind:duplicateIdShowTable {refreshIssues} issues={issues.filter((i) => i.event_id == (event.event as SCTEvent).event_id)} event={(event.event as SCTEvent)} run={testRun} filterState={severityFilter} options={event.opts || {}} issueAttach={issueAttach} bind:filterString={eventFilterString} {showSummaries} />
+                        <SctEvent {focusDuplicate} bind:this={eventMap[event.event.event_id]} bind:duplicateIdShowTable {refreshIssues} issues={issues.filter((i) => i.event_id == (event.event as SCTEvent).event_id)} event={(event.event as SCTEvent)} run={testRun} filterState={severityFilter} options={event.opts || {}} issueAttach={issueAttach} {showSummaries} />
                     </div>
                 {/if}
             {:else if event.type == TimelineEventType.Nemesis}
                 {#if event.innerEvents.filter((e) => [SCTEventSeverity.CRITICAL, SCTEventSeverity.ERROR].includes((e.event as SCTEvent).severity) && (!(e.event as SCTEvent).duplicate_id || duplicateIdShowTable[(e.event as SCTEvent).duplicate_id])).length > 0 || nemesisFilter[event.event.status]}
                     <div class="mb-2">
-                        <SctNemesis {refreshIssues} bind:issues {focusDuplicate} {eventMap} bind:duplicateIdShowTable event={(event.event as NemesisInfo)}  run={testRun} filterState={severityFilter} innerEvents={event.innerEvents} options={event.opts || {}} bind:filterString={nemesisFilterString}  issueAttach={issueAttach} bind:eventFilterString {showSummaries}/>
+                        <SctNemesis {refreshIssues} bind:issues {focusDuplicate} {eventMap} bind:duplicateIdShowTable event={(event.event as NemesisInfo)}  run={testRun} filterState={severityFilter} innerEvents={event.innerEvents} options={event.opts || {}} bind:filterString={nemesisFilterString}  issueAttach={issueAttach} {showSummaries}/>
                     </div>
                 {/if}
             {/if}
