@@ -15,6 +15,7 @@
 
     interface RunCost {
         estimated_cost: number | null;
+        estimate_unpriced: string[];
         actual_cost: number | null;
         items: CostItem[];
         by_category: Record<string, number>;
@@ -65,6 +66,8 @@
         }));
     });
 
+    let unpricedLabels = $derived((cost?.estimate_unpriced ?? []).map(categoryLabel));
+
     let reported = $derived(
         !!cost && (cost.estimated_cost !== null || cost.actual_cost !== null || cost.items.length > 0)
     );
@@ -103,8 +106,16 @@
         <div class="row g-2 mb-3">
             <div class="col-12 col-md-6">
                 <div class="cost-summary rounded p-3 h-100">
-                    <div class="text-muted small text-uppercase">Estimated</div>
+                    <div class="text-muted small text-uppercase">
+                        Estimated
+                        {#if unpricedLabels.length > 0}
+                            <span class="badge text-bg-warning ms-1">Partial</span>
+                        {/if}
+                    </div>
                     <div class="fs-4">{formatAmount(cost.estimated_cost)}</div>
+                    {#if unpricedLabels.length > 0}
+                        <div class="text-muted small">Not priced: {unpricedLabels.join(", ")}</div>
+                    {/if}
                 </div>
             </div>
             <div class="col-12 col-md-6">

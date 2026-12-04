@@ -7,6 +7,7 @@ import CostsTab from "./CostsTab.svelte";
 
 const EMPTY_COST = {
     estimated_cost: null,
+    estimate_unpriced: [],
     actual_cost: null,
     items: [],
     by_category: {},
@@ -14,6 +15,7 @@ const EMPTY_COST = {
 
 const FULL_COST = {
     estimated_cost: 118.4,
+    estimate_unpriced: [],
     actual_cost: 20,
     items: [
         { name: "longevity-db-node-1", category: "db_node", cost: 12.3, pricing_tier: "spot", leaked: false },
@@ -96,6 +98,7 @@ describe("CostsTab.svelte", () => {
     it("falls back to the raw name for a category it does not know", async () => {
         stubCost({
             estimated_cost: null,
+            estimate_unpriced: [],
             actual_cost: 5,
             items: [
                 { name: "gpu-box-1", category: "gpu_accelerator", cost: 5, pricing_tier: null, leaked: false },
@@ -114,5 +117,25 @@ describe("CostsTab.svelte", () => {
         render(CostsTab, { props: { runId: "run-1" } });
 
         await waitFor(() => expect(screen.getByText("Leaked")).toBeTruthy());
+    });
+
+    it("marks a partial estimate and names the roles it left unpriced", async () => {
+        stubCost({ ...FULL_COST, estimated_cost: 80, estimate_unpriced: ["db_node", "db"] });
+
+        render(CostsTab, { props: { runId: "run-1" } });
+
+        await waitFor(() => expect(screen.getByText("Partial")).toBeTruthy());
+        expect(screen.getByText("$80.00")).toBeTruthy();
+        expect(screen.getByText("Not priced: Database nodes, Db")).toBeTruthy();
+    });
+
+    it("does not mark a complete estimate as partial", async () => {
+        stubCost(FULL_COST);
+
+        render(CostsTab, { props: { runId: "run-1" } });
+
+        await waitFor(() => expect(screen.getByText("$118.40")).toBeTruthy());
+        expect(screen.queryByText("Partial")).toBeNull();
+        expect(screen.queryByText(/Not priced/)).toBeNull();
     });
 });
