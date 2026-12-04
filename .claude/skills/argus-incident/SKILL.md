@@ -183,8 +183,9 @@ After the table, state the failure in two to four sentences.
 
 Before a quote leaves the machine, search it for `Authorization`, `Bearer`,
 `Cookie`, `session=`, `token`, `ghp_`, `gho_`, `github_pat_`, `sk-ant-`,
-`xox` and `AKIA`. Remove each match together with its value, up to the next
-space, comma, quote or line end. Remove the query string of each URL,
+`xox` and `AKIA`. Remove each match together with its value. The value
+starts after the separator (`=`, `:` or a space) and ends at the next space,
+comma, quote or line end. Remove the query string of each URL,
 because a client can put a key in it. Shorten a trace ID to its first four
 characters.
 
