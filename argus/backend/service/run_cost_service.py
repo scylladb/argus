@@ -81,21 +81,12 @@ class RunCostService:
             parse_filter_kwargs({"run_id": run_id, "name": item.name}),
         )
 
-    async def recompute_actual_cost(self, run_id: UUID, use_estimate: bool = False) -> float | None:
-        rows = await self._read_partition(run_id)
-        if not rows:
+    async def recompute_actual_cost(self, run_id: UUID) -> float | None:
+        items = self._items(await self._read_partition(run_id))
+        if not items:
             return None
 
-        items = self._items(rows)
-        if items:
-            total = math.fsum(item.cost or 0.0 for item in items)
-        elif use_estimate:
-            total = rows[0].estimated_cost
-            if total is None:
-                return None
-        else:
-            return None
-
+        total = math.fsum(item.cost or 0.0 for item in items)
         await RunCost.find(run_id=run_id).update(actual_cost=total)
         return total
 

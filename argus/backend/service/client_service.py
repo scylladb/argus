@@ -153,7 +153,7 @@ class ClientService:
         await run.save()
         await mark_release_summary_stale(run.release_id)
         try:
-            await RunCostService().recompute_actual_cost(run_id, use_estimate=True)
+            await RunCostService().recompute_actual_cost(run_id)
             await CostRollupService().refresh(run)
         except (DriverException, NoHostAvailable):
             LOGGER.exception("Could not recompute the cost of run %s, the run is finalized", run_id)

@@ -203,15 +203,6 @@ async def test_writes_every_item_of_one_submission_or_none(run_cost_service: Run
     assert cost["actual_cost"] == pytest.approx(6.0)
 
 
-async def test_recompute_falls_back_to_the_estimate_only_when_asked(run_cost_service: RunCostService):
-    run_id = uuid.uuid4()
-    await run_cost_service.set_estimated_cost(run_id, 118.40)
-
-    await run_cost_service.recompute_actual_cost(run_id, use_estimate=True)
-
-    assert (await run_cost_service.get_run_cost(run_id))["actual_cost"] == pytest.approx(118.40)
-
-
 async def test_recompute_leaves_the_actual_cost_null_while_the_run_is_in_flight(run_cost_service: RunCostService):
     run_id = uuid.uuid4()
     await run_cost_service.set_estimated_cost(run_id, 118.40)
