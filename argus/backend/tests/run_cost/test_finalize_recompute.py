@@ -36,17 +36,18 @@ async def test_finalize_repairs_a_sum_left_stale(client_service: ClientService, 
     assert (await run_cost_service.get_run_cost(run_id))["actual_cost"] == pytest.approx(10.0)
 
 
-async def test_finalize_takes_the_estimate_when_no_item_was_reported(client_service: ClientService,
-                                                               run_cost_service: RunCostService,
-                                                               fake_test: ArgusTest):
+@pytest.mark.parametrize("unpriced", [None, ["db"]])
+async def test_finalize_keeps_the_actual_cost_null_when_only_an_estimate_was_reported(
+        client_service: ClientService, run_cost_service: RunCostService, fake_test: ArgusTest, unpriced):
     run_type, run_id = await _submitted_run(client_service, fake_test)
-    await run_cost_service.set_estimated_cost(run_id, 118.40)
+    await run_cost_service.set_estimated_cost(run_id, 118.40, unpriced)
 
     await client_service.finish_run(run_type=run_type, run_id=run_id)
 
     cost = await run_cost_service.get_run_cost(run_id)
-    assert cost["actual_cost"] == pytest.approx(118.40)
+    assert cost["actual_cost"] is None
     assert cost["estimated_cost"] == pytest.approx(118.40)
+    assert cost["estimate_unpriced"] == (unpriced or [])
 
 
 async def test_finalize_survives_a_database_failure_in_the_recompute(client_service: ClientService,

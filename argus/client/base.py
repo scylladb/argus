@@ -323,19 +323,25 @@ class ArgusClient:
         )
         self.check_response(response)
 
-    def set_estimated_cost(self, run_id: UUID, value: float) -> None:
+    def set_estimated_cost(self, run_id: UUID, value: float, unpriced: list[str] | None = None) -> None:
         """Set the estimated cost of a run, in USD.
 
         Send it before the run provisions anything. A repeated call replaces
-        the stored estimate. The amount is zero or more, and finite.
+        the stored estimate and its unpriced roles. The amount is zero or
+        more, and finite. Name the roles that could not be priced in
+        ``unpriced``: the estimate is then partial, a sum of the priced roles
+        only.
         """
+        body = {
+            **self.generic_body,
+            "value": value,
+        }
+        if unpriced:
+            body["unpriced"] = unpriced
         response = self.post(
             endpoint=self.Routes.SET_ESTIMATED_COST,
             location_params={"id": str(run_id)},
-            body={
-                **self.generic_body,
-                "value": value,
-            }
+            body=body,
         )
         self.check_response(response)
 

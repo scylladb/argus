@@ -9,6 +9,7 @@ class RunCost(Document):
     run_id: Annotated[UUID, PrimaryKey()]
     name: Annotated[str, ClusteringKey()]
     estimated_cost: Annotated[Optional[float], Double(), Static()] = None
+    estimate_unpriced: Optional[list[str]] = None
     actual_cost: Annotated[Optional[float], Double(), Static()] = None
     cost: Annotated[Optional[float], Double()] = None
     category: Optional[str] = None
