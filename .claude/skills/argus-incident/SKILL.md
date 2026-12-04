@@ -82,12 +82,13 @@ Set `LOG=<path>/journal/<unit>.log`.
 For `argus.service`, search in this order. Stop at the first search that
 finds the failure. The second `grep` of each command keeps only the lines
 with a level, so it drops the content of the `Headers` and `Request Data`
-blocks:
+blocks. The filter matches the level only right after the journal prefix, so
+the text of a message cannot match it:
 
 ```bash
-grep -n -F '[TraceId: <trace id>]' "$LOG" | grep -E ']: \[[A-Z]+\] '
-grep -n -E '\[(ERROR|WARNING)\]|responded with error' "$LOG" | grep -E ']: \[[A-Z]+\] '
-grep -n -F '<request path>' "$LOG" | grep -E ']: \[[A-Z]+\] '
+grep -n -F '[TraceId: <trace id>]' "$LOG" | grep -E '^[0-9]+:[^ ]+ [^ ]+ [^ ]+\[[0-9]+\]: \[[A-Z]+\] '
+grep -n -E '\[(ERROR|WARNING)\]|responded with error' "$LOG" | grep -E '^[0-9]+:[^ ]+ [^ ]+ [^ ]+\[[0-9]+\]: \[[A-Z]+\] '
+grep -n -F '<request path>' "$LOG" | grep -E '^[0-9]+:[^ ]+ [^ ]+ [^ ]+\[[0-9]+\]: \[[A-Z]+\] '
 ```
 
 Keep only the lines within a few seconds of the time, or on the path of the
@@ -147,7 +148,7 @@ report what the logs show.
    ```
 
    Read `argus_version` with
-   `git show <sha>:inventories/production/group_vars/all/vars.yml`. Mark this
+   `git -C <qatools checkout> show <sha>:inventories/production/group_vars/all/vars.yml`. Mark this
    version as not confirmed. The commit time is not the deploy time.
 
 ### Step 7 — Write the timeline
@@ -211,5 +212,5 @@ characters.
 | A download of `argus*` for a web failure | The Jenkins scan fills the archive. Download `argus.service` only |
 | A traceback line of another worker | Keep the `argus-web[<pid>]` of the `Exception in` line. Four workers write to one journal |
 | A search for an access line with status 500 | A failed API request logs status 200. Search for the trace ID, `[ERROR]` or `responded with error` |
-| A `grep` that prints the `Headers` dict | Pipe each search through `grep -E ']: \[[A-Z]+\] '`. The dict line has no level |
+| A `grep` that prints the `Headers` dict | Pipe each search through `grep -E '^[0-9]+:[^ ]+ [^ ]+ [^ ]+\[[0-9]+\]: \[[A-Z]+\] '`. The dict line has no level |
 | A local file time used as the event time | Use the time in the log line. The host writes UTC |
