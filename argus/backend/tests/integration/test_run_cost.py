@@ -34,11 +34,22 @@ def test_reports_an_estimate_and_items_for_a_run(sct_client, api_client):
 
     cost = _read_cost(api_client, run_id)
     assert cost["estimated_cost"] == pytest.approx(118.40)
+    assert cost["estimate_unpriced"] == []
     assert cost["actual_cost"] == pytest.approx(16.00)
     assert [item["name"] for item in cost["items"]] == ["longevity-db-node-1", "longevity-loader-1"]
     assert cost["items"][0]["pricing_tier"] == "spot"
     assert cost["by_category"]["db_node"] == pytest.approx(12.30)
     assert cost["by_category"]["loader"] == pytest.approx(3.70)
+
+
+def test_reports_the_roles_a_partial_estimate_left_unpriced(sct_client, api_client):
+    run_id = uuid.uuid4()
+
+    sct_client.set_estimated_cost(run_id, 80.0, unpriced=["db"])
+
+    cost = _read_cost(api_client, run_id)
+    assert cost["estimated_cost"] == pytest.approx(80.0)
+    assert cost["estimate_unpriced"] == ["db"]
 
 
 def test_adds_a_leaked_item_found_after_the_run(generic_client, api_client):
