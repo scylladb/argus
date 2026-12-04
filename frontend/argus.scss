@@ -724,9 +724,12 @@ div#notificationCounter {
     }
 
     .shadow,
-    .shadow-sm,
     .shadow-lg {
         box-shadow: 0 0.5rem 1rem rgba(0, 0, 0, 0.4) !important;
+    }
+
+    .shadow-sm {
+        box-shadow: 0 0.125rem 0.25rem rgba(0, 0, 0, 0.3) !important;
     }
 
     /* ----------------------------------------------------------

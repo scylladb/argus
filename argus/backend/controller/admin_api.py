@@ -3,7 +3,7 @@ from dataclasses import asdict
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Body, Depends, File, Form, Query, UploadFile
+from fastapi import APIRouter, Body, Depends, File, Form, Query, Request, UploadFile
 from pydantic import BaseModel, Field
 
 from argus.backend.models.web import User, UserRoles
@@ -11,6 +11,7 @@ from argus.backend.service.chat.config import ChatConfigService, DefaultModel
 from argus.backend.service.chat.identity import PICTURE_LIMIT, ChatIdentityService, identity_json
 from argus.backend.service.chat.mcp import McpServerService
 from argus.backend.service.chat.skills import SkillService, template_json
+from argus.backend.service.monitored_jobs import MonitoredJobsService
 from argus.backend.service.release_manager import ReleaseManagerService
 from argus.backend.service.tunnel_service import TunnelService
 from argus.backend.service.user import UserService, require_roles
@@ -315,6 +316,40 @@ async def delete_test(payload: DeleteTestRequest, user: User = Depends(admin_use
             "deleted": result
         }
     })
+
+
+class AddMonitoredJobsRequest(BaseModel):
+    test_ids: list[UUID] = Field(default_factory=list)
+    group_ids: list[UUID] = Field(default_factory=list)
+    plan_ids: list[UUID] = Field(default_factory=list)
+    view_ids: list[UUID] = Field(default_factory=list)
+    source: str = ""
+
+
+class RemoveMonitoredJobsRequest(BaseModel):
+    test_ids: list[UUID] = Field(default_factory=list)
+    group_ids: list[UUID] = Field(default_factory=list)
+
+
+@router.get("/monitored", name="admin.admin_api.get_monitored_jobs")
+async def get_monitored_jobs(request: Request, query: str = "",
+                             release_id: UUID | None = Query(None, alias="releaseId"),
+                             offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=200),
+                             user: User = Depends(admin_user)):
+    page = await MonitoredJobsService(str(request.base_url)).list_items(query, release_id, offset, limit)
+    return APIResponse({"status": "ok", "response": page})
+
+
+@router.post("/monitored/add", name="admin.admin_api.add_monitored_jobs")
+async def add_monitored_jobs(payload: AddMonitoredJobsRequest, user: User = Depends(admin_user)):
+    result = await MonitoredJobsService().add(user, **payload.model_dump())
+    return APIResponse({"status": "ok", "response": result})
+
+
+@router.post("/monitored/remove", name="admin.admin_api.remove_monitored_jobs")
+async def remove_monitored_jobs(payload: RemoveMonitoredJobsRequest, user: User = Depends(admin_user)):
+    removed = await MonitoredJobsService().remove(**payload.model_dump())
+    return APIResponse({"status": "ok", "response": removed})
 
 
 @router.get("/releases/get", name="admin.admin_api.get_releases")

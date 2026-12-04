@@ -13,6 +13,7 @@ from argus.backend.controller import (
     client_api,
     cost_api,
     health_api,
+    jobs_api,
     notification_api,
     planner_api,
     results_api,
@@ -41,6 +42,7 @@ router.include_router(chat_api.router)
 router.include_router(client_api.router)
 router.include_router(cost_api.router)
 router.include_router(health_api.router)
+router.include_router(jobs_api.router)
 router.include_router(notification_api.router)
 router.include_router(testrun_api.router)
 router.include_router(planner_api.router)
