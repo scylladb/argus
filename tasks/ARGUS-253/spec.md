@@ -4,8 +4,8 @@
 
 The estimate endpoint and `ArgusClient.set_estimated_cost` take an optional
 list of the roles the producer could not price. Argus stores the list next to
-the estimate, in a static column of the run cost partition, and returns it on
-the run cost read. A non-empty list marks the estimate as partial: the Costs
+the estimate, on the reserved row of the run cost partition that carries the
+statics, and returns it on the run cost read. A non-empty list marks the estimate as partial: the Costs
 tab labels the Estimated figure as partial and names the unpriced roles. The
 run finalize stops copying the estimate into `actual_cost`, so the actual
 cost of a run comes from its cost items alone.
@@ -21,7 +21,7 @@ cost of a run comes from its cost items alone.
 ## Design
 
 - **Estimate endpoint.** Validates the optional `unpriced` list and writes it
-  with the estimate in one update of the partition statics.
+  with the estimate in one update of the reserved row named `""`.
 - **Run cost read.** Returns the stored list as `estimate_unpriced`, an empty
   list when the estimate is complete or absent.
 - **Finalize.** Re-sums the cost items as today. With no items it leaves
@@ -37,7 +37,7 @@ sequenceDiagram
     participant C as run_cost_v1
     participant U as Costs tab
     P->>A: estimate(value, unpriced=["db"])
-    A->>C: estimated_cost, estimate_unpriced (statics)
+    A->>C: estimated_cost (static), estimate_unpriced (row "")
     P->>A: cost items (as they become known)
     A->>C: item rows, actual_cost = sum(items)
     P->>A: finish run
@@ -71,7 +71,7 @@ Decision rules:
 The database change, applied by `sync-models`:
 
 ```sql
-ALTER TABLE run_cost_v1 ADD estimate_unpriced list<text> STATIC;
+ALTER TABLE run_cost_v1 ADD estimate_unpriced list<text>;
 ```
 
 The estimate request and its response:
@@ -119,7 +119,7 @@ def set_estimated_cost(self, run_id: UUID, value: float, unpriced: list[str] | N
 
 ```python
 # argus/backend/service/run_cost_service.py, RunCostService
-async def set_estimated_cost(self, run_id: UUID, value: float, unpriced: list[str]) -> dict: ...
+async def set_estimated_cost(self, run_id: UUID, value: float, unpriced: list[str] | None = None) -> dict: ...
 async def recompute_actual_cost(self, run_id: UUID) -> float | None: ...
 ```
 
@@ -152,3 +152,6 @@ async def recompute_actual_cost(self, run_id: UUID) -> float | None: ...
 - Runs whose actual cost already came from the estimate keep it. The Cost
   Explorer already leaves them out of spend. (spec)
 - The Cost Explorer change is deferred to a follow-up issue. (spec)
+- `estimate_unpriced` is a regular column of the reserved row named `""`,
+  written in the same statement as the static estimate. The read takes it
+  from that row only. (build)

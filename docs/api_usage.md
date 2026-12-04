@@ -174,7 +174,9 @@ POST /api/v1/client/testrun/{run_id}/cost/estimated
 ```
 
 Sets the estimated cost of a run. The producer computes the amount; Argus
-stores it. Repeating the call replaces the stored estimate.
+stores it. Repeating the call replaces the stored estimate and its unpriced
+roles. An estimate that names unpriced roles is partial: the amount covers
+the priced roles only.
 
 Accepts following payload:
 
@@ -183,12 +185,20 @@ Type: application/json
 | Parameter | Type | Description |
 | --------- | ---- | ------------|
 | value          | number     | Estimated cost of the run in USD. Zero or more, and finite            |
+| unpriced          | string[], optional     | Roles the producer could not price, such as `db`. Each not empty. A repeated role is stored once            |
+
+Example payload:
+
+```json
+{"value": 80.0, "unpriced": ["db"]}
+```
 
 ```json
 {
   "response": {
     "run_id": "b0a0e5ba-bd37-4f4e-bd1c-b4e0d4f80a1e",
-    "estimated_cost": 118.4
+    "estimated_cost": 80.0,
+    "unpriced": ["db"]
   },
   "status": "ok"
 }
@@ -245,12 +255,15 @@ GET /api/v1/cost/run/{run_id}
 ```
 
 Reads the cost of one run. A figure that was never reported is `null`, never
-zero. Items are sorted by category, then by name.
+zero. Items are sorted by category, then by name. `estimate_unpriced` lists
+the roles a partial estimate left unpriced; it is empty for a complete
+estimate and when no estimate was reported.
 
 ```json
 {
   "response": {
     "estimated_cost": 118.4,
+    "estimate_unpriced": [],
     "actual_cost": 16.0,
     "items": [
       {"name": "longevity-db-node-1", "category": "db_node", "cost": 12.3,

@@ -20,6 +20,7 @@ async def test_reports_null_totals_and_no_items_for_a_run_without_cost(run_cost_
     cost = await run_cost_service.get_run_cost(uuid.uuid4())
 
     assert cost["estimated_cost"] is None
+    assert cost["estimate_unpriced"] == []
     assert cost["actual_cost"] is None
     assert cost["items"] == []
     assert cost["by_category"] == {}
@@ -32,8 +33,39 @@ async def test_stores_an_estimate_before_any_item_arrives(run_cost_service: RunC
 
     cost = await run_cost_service.get_run_cost(run_id)
     assert cost["estimated_cost"] == pytest.approx(118.40)
+    assert cost["estimate_unpriced"] == []
     assert cost["actual_cost"] is None
     assert cost["items"] == []
+
+
+async def test_stores_the_roles_a_partial_estimate_left_unpriced(run_cost_service: RunCostService):
+    run_id = uuid.uuid4()
+
+    result = await run_cost_service.set_estimated_cost(run_id, 80.0, ["db", "oracle"])
+
+    assert result["unpriced"] == ["db", "oracle"]
+    cost = await run_cost_service.get_run_cost(run_id)
+    assert cost["estimated_cost"] == pytest.approx(80.0)
+    assert cost["estimate_unpriced"] == ["db", "oracle"]
+
+
+async def test_collapses_a_repeated_unpriced_role_in_the_order_first_sent(run_cost_service: RunCostService):
+    run_id = uuid.uuid4()
+
+    await run_cost_service.set_estimated_cost(run_id, 80.0, ["loader", "db", "loader"])
+
+    assert (await run_cost_service.get_run_cost(run_id))["estimate_unpriced"] == ["loader", "db"]
+
+
+async def test_a_later_complete_estimate_clears_the_unpriced_roles(run_cost_service: RunCostService):
+    run_id = uuid.uuid4()
+    await run_cost_service.set_estimated_cost(run_id, 80.0, ["db"])
+
+    await run_cost_service.set_estimated_cost(run_id, 118.40)
+
+    cost = await run_cost_service.get_run_cost(run_id)
+    assert cost["estimated_cost"] == pytest.approx(118.40)
+    assert cost["estimate_unpriced"] == []
 
 
 async def test_sums_submitted_items_into_the_actual_cost(run_cost_service: RunCostService):
