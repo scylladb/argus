@@ -45,7 +45,34 @@ def test_stores_and_reads_back_a_full_cost_report(api_client: TestClient, argus_
 def test_reads_null_totals_for_a_run_without_cost(api_client: TestClient, argus_db):
     cost = _read(api_client, uuid.uuid4()).json()["response"]
 
-    assert cost == {"estimated_cost": None, "actual_cost": None, "items": [], "by_category": {}}
+    assert cost == {"estimated_cost": None, "estimate_unpriced": [], "actual_cost": None, "items": [],
+                    "by_category": {}}
+
+
+def test_stores_and_reads_back_a_partial_estimate(api_client: TestClient, argus_db):
+    run_id = uuid.uuid4()
+
+    response = api_client.post(f"{CLIENT_PREFIX}/testrun/{run_id}/cost/estimated",
+                               json={"value": 80.0, "unpriced": ["db"], "schema_version": "v8"})
+
+    assert response.json() == {"status": "ok",
+                               "response": {"run_id": str(run_id), "estimated_cost": 80.0, "unpriced": ["db"]}}
+    cost = _read(api_client, run_id).json()["response"]
+    assert cost["estimated_cost"] == pytest.approx(80.0)
+    assert cost["estimate_unpriced"] == ["db"]
+
+
+def test_rejects_an_unpriced_role_that_is_empty(api_client: TestClient, argus_db):
+    run_id = uuid.uuid4()
+
+    response = api_client.post(f"{CLIENT_PREFIX}/testrun/{run_id}/cost/estimated",
+                               json={"value": 80.0, "unpriced": ["db", ""], "schema_version": "v8"})
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "error"
+    cost = _read(api_client, run_id).json()["response"]
+    assert cost["estimated_cost"] is None
+    assert cost["estimate_unpriced"] == []
 
 
 @pytest.mark.parametrize("value", [-1.0, float("nan"), float("inf")])

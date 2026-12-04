@@ -1,13 +1,14 @@
 import asyncio
 import logging
 import math
+from typing import Annotated
 from uuid import UUID
 
 from cassandra import DriverException
 from cassandra.cluster import NoHostAvailable
 from coodie.cql_builder import build_update, parse_filter_kwargs, parse_update_kwargs
 from coodie.aio import AsyncBatchQuery
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 from argus.backend.error_handlers import DataValidationError
 from argus.backend.models.run_cost import RunCost
@@ -21,6 +22,7 @@ LOGGER = logging.getLogger(__name__)
 
 class EstimatedCostRequest(BaseModel):
     value: float = Field(ge=0, allow_inf_nan=False)
+    unpriced: list[Annotated[str, StringConstraints(min_length=1)]] = []
 
 
 class CostItemRequest(BaseModel):
@@ -44,10 +46,11 @@ class RunCostService:
     def _items(rows: list[RunCost]) -> list[RunCost]:
         return [row for row in rows if row.name]
 
-    async def set_estimated_cost(self, run_id: UUID, value: float) -> dict:
-        await RunCost.find(run_id=run_id).update(estimated_cost=value)
+    async def set_estimated_cost(self, run_id: UUID, value: float, unpriced: list[str] | None = None) -> dict:
+        roles = list(dict.fromkeys(unpriced or []))
+        await RunCost.find(run_id=run_id, name="").update(estimated_cost=value, estimate_unpriced=roles)
         await self.refresh_rollup_guarded(run_id)
-        return {"run_id": str(run_id), "estimated_cost": value}
+        return {"run_id": str(run_id), "estimated_cost": value, "unpriced": roles}
 
     async def submit_cost_items(self, run_id: UUID, items: list[CostItemRequest]) -> dict:
         names = [item.name for item in items]
@@ -107,6 +110,7 @@ class RunCostService:
 
         return {
             "estimated_cost": rows[0].estimated_cost if rows else None,
+            "estimate_unpriced": next((row.estimate_unpriced or [] for row in rows if not row.name), []),
             "actual_cost": rows[0].actual_cost if rows else None,
             "items": [
                 {

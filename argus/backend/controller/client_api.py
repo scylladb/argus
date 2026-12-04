@@ -132,7 +132,7 @@ async def submit_run_config(run_id: UUID, payload: ConfigSubmitRequest,
 @router.post("/testrun/{run_id}/cost/estimated", name="api.client_api.set_estimated_cost")
 async def set_estimated_cost(run_id: UUID, payload: EstimatedCostRequest,
                        user: User = Depends(api_current_user)):
-    result = await RunCostService().set_estimated_cost(run_id, payload.value)
+    result = await RunCostService().set_estimated_cost(run_id, payload.value, payload.unpriced)
     return APIResponse({
         "status": "ok",
         "response": result
