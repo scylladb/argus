@@ -136,7 +136,8 @@ report what the logs show.
    When the incident is after its `Active: ... since` time, the release path
    in the `CGroup` lines gives the version. An idle timer unit has no
    `CGroup` lines.
-3. When the incident is before that time, find the remote of the qatools
+3. When the incident is before that time, or the unit has no `CGroup`
+   lines, find the remote of the qatools
    checkout that points at `scylladb/qatools` with
    `git -C <qatools checkout> remote -v`. Run
    `git -C <qatools checkout> fetch <remote>`. Find the last commit before
@@ -153,8 +154,9 @@ report what the logs show.
 
 ### Step 7 — Write the timeline
 
-For each event, find the log call at the deployed tag. Run
-`git fetch upstream --tags` when the tag is missing:
+For each event, find the log call at the deployed tag. When the tag is missing,
+find the remote that points at `scylladb/argus` with `git remote -v`, and
+run `git fetch <remote> --tags`:
 
 ```bash
 git grep -n '<fixed part of the message>' v<version> -- argus/ argus_backend.py
@@ -181,7 +183,8 @@ After the table, state the failure in two to four sentences.
 
 Before a quote leaves the machine, search it for `Authorization`, `Bearer`,
 `Cookie`, `session=`, `token`, `ghp_`, `gho_`, `github_pat_`, `sk-ant-`,
-`xox` and `AKIA`. Remove each match. Remove the query string of each URL,
+`xox` and `AKIA`. Remove each match together with its value, up to the next
+space, comma, quote or line end. Remove the query string of each URL,
 because a client can put a key in it. Shorten a trace ID to its first four
 characters.
 
