@@ -53,13 +53,14 @@ Decision rules:
 - A repeated estimate replaces the value and the list together. An estimate
   sent without `unpriced` clears an earlier list.
 - Duplicate role names collapse to one, in the order first sent. A role is a
-  free-form, non-empty string. Argus defines no role vocabulary.
+  free-form string, trimmed of surrounding spaces and not blank. Argus
+  defines no role vocabulary.
 - `actual_cost` is the sum of the cost items. An estimate is never copied
   into it.
 
 | Condition | Behavior |
 |---|---|
-| A role is an empty string | Reject the request with a validation error |
+| A role is empty or blank | Reject the request with a validation error |
 | `unpriced` is absent or empty | Store a complete estimate, as today |
 | The run finalizes with no cost items | `actual_cost` stays null; the tab reads "Not reported" |
 | A run's `actual_cost` came from the estimate before this change | Left as stored |

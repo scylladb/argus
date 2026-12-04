@@ -62,11 +62,12 @@ def test_stores_and_reads_back_a_partial_estimate(api_client: TestClient, argus_
     assert cost["estimate_unpriced"] == ["db"]
 
 
-def test_rejects_an_unpriced_role_that_is_empty(api_client: TestClient, argus_db):
+@pytest.mark.parametrize("role", ["", "   "])
+def test_rejects_an_unpriced_role_that_is_blank(api_client: TestClient, argus_db, role):
     run_id = uuid.uuid4()
 
     response = api_client.post(f"{CLIENT_PREFIX}/testrun/{run_id}/cost/estimated",
-                               json={"value": 80.0, "unpriced": ["db", ""], "schema_version": "v8"})
+                               json={"value": 80.0, "unpriced": ["db", role], "schema_version": "v8"})
 
     assert response.status_code == 200
     assert response.json()["status"] == "error"
