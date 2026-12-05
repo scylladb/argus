@@ -41,7 +41,7 @@
     "svelte-multiselect": "11.8.0",
     "svelte-select": "6.0.0",
     "url-slug": "^5.0.0",
-    "uuid": "^11.1.0",
+    "uuid": "^14.0.0",
     "yaml": "^2.8.2"
   },
   "devDependencies": {
