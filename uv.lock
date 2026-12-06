@@ -185,7 +185,7 @@ requires-dist = [
     { name = "python-jenkins", marker = "extra == 'web-backend'", specifier = ">=1.7.0" },
     { name = "python-magic", marker = "extra == 'web-backend'", specifier = "~=0.4.24" },
     { name = "python-multipart", marker = "extra == 'web-backend'", specifier = ">=0.0.32" },
-    { name = "python-slugify", marker = "extra == 'web-backend'", specifier = "~=6.1.1" },
+    { name = "python-slugify", marker = "extra == 'web-backend'", specifier = "~=9.2.0" },
     { name = "pyyaml", marker = "extra == 'web-backend'", specifier = "~=6.0.0" },
     { name = "requests", specifier = ">=2.26.0" },
     { name = "requests-mock", marker = "extra == 'dev'", specifier = "~=1.12.1" },
@@ -1779,14 +1779,14 @@ wheels = [
 
 [[package]]
 name = "python-slugify"
-version = "6.1.2"
+version = "9.2.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "text-unidecode" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/5d/45/915967d7bcc28fd12f36f554e1a64aeca36214f2be9caf87158168b5a575/python-slugify-6.1.2.tar.gz", hash = "sha256:272d106cb31ab99b3496ba085e3fea0e9e76dcde967b5e9992500d1f785ce4e1", size = 10821, upload-time = "2022-04-27T16:09:01.05Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/5a/e6/8527e71118340258eb7e81def3f4377924528eda1e1be70fad008a31b70f/python_slugify-9.2.0.tar.gz", hash = "sha256:cee32948083476013804de1667724fb1362dacb71e47b1d5d92adf8db6ee3298", size = 69018, upload-time = "2026-11-16T19:48:49.12Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/c1/35/74ab800f1108b95ff9b8e7672a01dbf1f357159e6d06c1f16e983674ff0c/python_slugify-6.1.2-py2.py3-none-any.whl", hash = "sha256:7b2c274c308b62f4269a9ba701aa69a797e9bca41aeee5b3a9e79e36b6656927", size = 9403, upload-time = "2022-04-27T16:08:59.988Z" },
+    { url = "https://files.pythonhosted.org/packages/fe/ef/ba954e68262a1f658d0e127ecb0282c737ad18b215baf686e6a0e60a9bf8/python_slugify-9.2.0-py3-none-any.whl", hash = "sha256:7298dcfc65e9ccdf834b3c398f163af0d09a9a8fc1ee6a7b2dffd8d38bfb756e", size = 17169, upload-time = "2026-11-16T19:48:48.009Z" },
 ]
 
 [[package]]
