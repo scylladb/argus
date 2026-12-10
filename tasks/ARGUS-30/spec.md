@@ -121,9 +121,14 @@ Rules:
 - **Release plans across releases.** A plan belongs to one release, so a
   merge into another release drops the source test from the plans of the
   source release. The preview names those plans.
-- **Jenkins, rename.** The same parent folder means a rename; another folder
-  means a relocation. A missing source job skips the Jenkins step, and the
-  preview says so. A missing target folder is a blocker.
+- **Jenkins, rename.** Decided by which of the two jobs Jenkins holds:
+
+  | Source job | Target job | Action |
+  |---|---|---|
+  | present | missing | `rename` in the same folder, `relocate` to another folder; a missing target folder is a blocker |
+  | missing | present | `already-moved`: Jenkins step skipped, run links rewritten to the target job |
+  | missing | missing | `skip-missing`: only Argus changes, run links kept |
+  | present | present | blocker |
 - **Jenkins, merge.** Nothing changes in Jenkins. The preview warns that
   the Jenkins scan re-creates an empty source test while the source job
   exists.
@@ -134,9 +139,13 @@ Blockers, checked by the preview and again by the move:
 |---|---|
 | The source or the target release is not user editable | Blocker, the move is refused |
 | The target is the source | Blocker |
+| The target job has no build id | Blocker |
 | Both tests have a plugin and the plugins differ | Blocker |
 | Rename: the parent folder of the new path is missing in Jenkins | Blocker |
-| The build id is empty or ends with `/` | Validation error, the error envelope |
+| Rename: Jenkins holds jobs at both paths | Blocker |
+| Rename: Jenkins cannot be reached | Blocker |
+| The build id is empty, starts or ends with `/`, or holds `//` | Validation error, the error envelope |
+| Both or neither of the target test and the build id are given | Validation error, the error envelope |
 
 Failures during the move:
 
@@ -190,10 +199,10 @@ class MoveReference(BaseModel):
     names: list[str] = []      # view, plan and result table names
 
 class MoveJenkins(BaseModel):
-    action: Literal["rename", "relocate", "skip-missing", "none"]
-    source: str
+    action: Literal["rename", "relocate", "already-moved", "skip-missing", "none"]
+    source: str | None
     target: str | None
-    note: str | None
+    note: str | None = None
 
 class MovePreview(BaseModel):
     mode: Literal["merge", "rename"]
@@ -206,6 +215,13 @@ class MovePreview(BaseModel):
     warnings: list[str]
     blockers: list[str]
 ```
+
+`references` lists a table only when the move changes at least one of its
+rows. The tables are: `cost rollups`, `release snapshots`, and on a merge
+`issue links`, `run comments`, `events`, `pytest results`, `result tables`,
+`result tables kept from the target`, `graph views`, `views`,
+`release plans` or `release plans losing the job`, `planner comments`, and
+`version and image index` when the release changes.
 
 The move response:
 
@@ -233,6 +249,7 @@ class TestMoveService:
 
 class JenkinsService:
     async def job_exists(self, name: str) -> bool: ...
+    async def job_url(self, name: str) -> str: ...
     async def move_job(self, old_name: str, new_name: str) -> dict: ...   # returns the new job info
 ```
 
@@ -245,6 +262,7 @@ class JenkinsService:
 | The relocation endpoint of the Folders plugin differs from the one assumed | Checked against the plugin source and a throwaway job before the build is called done |
 | Two users move the same test at once | Both gather the same runs; the second copy writes the same rows and the delete is a no-op. Accepted |
 | A merge into a test of another plugin would hide runs | Blocked when both plugins are set and differ |
+| A merge of a generic job with many pytest results rewrites each result row | Keys only, with bounded concurrency; a rename rewrites none, since the test id stays |
 | Old by-build links in emails and chat point at the old path | Accepted, see the intent |
 
 ## Deferred work
@@ -270,3 +288,7 @@ class JenkinsService:
   and its builds still exist. (spec)
 - A cross-release merge drops the source test from the plans of its
   release, since a plan holds tests of its own release only. (spec)
+- A Jenkins job already renamed by hand is followed, not refused: the
+  rename takes the URL of the job Jenkins holds at the new path. (build)
+- A Jenkins lookup that fails is a blocker, so a Jenkins outage never reads
+  as a missing job. (build)

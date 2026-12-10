@@ -366,6 +366,35 @@ class JenkinsService:
             "new_entity": new_test,
         }
 
+    async def job_exists(self, name: str) -> bool:
+        try:
+            return bool(await asyncio.to_thread(self._jenkins.job_exists, name))
+        except (jenkins.JenkinsException, requests.RequestException) as exc:
+            raise JenkinsServiceError(f"Could not reach Jenkins to look up {name}") from exc
+
+    async def job_url(self, name: str) -> str:
+        try:
+            return (await asyncio.to_thread(self._jenkins.get_job_info, name=name))["url"]
+        except (jenkins.JenkinsException, requests.RequestException) as exc:
+            raise JenkinsServiceError(f"Could not reach Jenkins to look up {name}") from exc
+
+    async def move_job(self, old_name: str, new_name: str) -> dict:
+        """Rename a job inside its folder, or relocate it to another folder (Folders plugin), keeping its builds."""
+        old_parent, _, old_leaf = old_name.rpartition("/")
+        new_parent, _, new_leaf = new_name.rpartition("/")
+        try:
+            current = old_name
+            if old_parent != new_parent:
+                job_info = await asyncio.to_thread(self._jenkins.get_job_info, name=old_name)
+                relocate = requests.Request("POST", f"{job_info['url']}move/move", params={"destination": f"/{new_parent}"})
+                await asyncio.to_thread(self._jenkins.jenkins_open, relocate)
+                current = f"{new_parent}/{old_leaf}" if new_parent else old_leaf
+            if old_leaf != new_leaf:
+                await asyncio.to_thread(self._jenkins.rename_job, current, new_name)
+            return await asyncio.to_thread(self._jenkins.get_job_info, name=new_name)
+        except (jenkins.JenkinsException, requests.RequestException) as exc:
+            raise JenkinsServiceError(f"Could not move Jenkins job {old_name} to {new_name}: {exc}") from exc
+
     async def clone_build_job(self, build_id: str, params: dict[str, str], requested_by: User | None = None):
         queue_item = await self.build_job(build_id=build_id, params=params, requested_by=requested_by)
         return {

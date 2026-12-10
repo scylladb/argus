@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/svelte";
 
 vi.mock("../Stores/AlertStore", () => ({ sendMessage: vi.fn() }));
+vi.mock("../argus", () => ({ applicationCurrentUser: {} }));
 
 import TestRunsSelector from "./TestRunsSelector.svelte";
 
@@ -103,5 +104,24 @@ describe("TestRunsSelector graph button", () => {
         const shown = await screen.findByRole("button", { name: "Show graph" });
         expect(shown.getAttribute("aria-expanded")).toBe("true");
         expect(shown.getAttribute("aria-controls")).toBe("collapse-graphs");
+    });
+});
+
+describe("TestRunsSelector job move", () => {
+    it("shows the move button only on a user-editable release", () => {
+        render(TestRunsSelector, { props: { testInfo: TEST_INFO, testId: TEST_INFO.test.id, runs: RUNS } });
+        expect(screen.queryByRole("button", { name: "Move job" })).toBeNull();
+        cleanup();
+
+        render(TestRunsSelector, { props: { testInfo: EDITABLE_INFO, testId: TEST_INFO.test.id, runs: RUNS } });
+        expect(screen.getByRole("button", { name: "Move job" })).toBeTruthy();
+    });
+
+    it("opens the move dialog", async () => {
+        render(TestRunsSelector, { props: { testInfo: EDITABLE_INFO, testId: TEST_INFO.test.id, runs: RUNS } });
+
+        await fireEvent.click(screen.getByRole("button", { name: "Move job" }));
+
+        expect(screen.getByRole("button", { name: "Advanced" })).toBeTruthy();
     });
 });

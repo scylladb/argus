@@ -27,6 +27,10 @@
             removableRuns={workAreaAttached}
             on:testRunRemove
             on:runDeleted
+            on:testMerged={(e) => {
+                const { testId: merged, targetTestId } = e.detail;
+                testRuns = [...new Set(testRuns.map((id) => (id === merged ? targetTestId : id)))];
+            }}
             on:cloneSelect={(e) => {
                 testRuns = [...testRuns, e.detail.testId];
             }}

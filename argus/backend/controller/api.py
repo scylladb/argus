@@ -28,6 +28,7 @@ from argus.backend.service.argus_service import ArgusService, ScheduleUpdateRequ
 from argus.backend.service.release_cleanup import ReleaseCleanupService
 from argus.backend.service.release_summary import ReleaseSummaryService
 from argus.backend.service.stats import ReleaseStatsCollector, summarize_release_stats
+from argus.backend.service.test_move import TestMoveService
 from argus.backend.service.testrun import TestRunService
 from argus.backend.service.user import DEFAULT_API_TOKEN_DURATION, UserService, api_current_user
 from argus.backend.util.common import NoneIfEmpty
@@ -52,6 +53,11 @@ router.include_router(results_api.router)
 
 class SetTestPluginRequest(BaseModel):
     plugin_name: str
+
+
+class TestMoveRequest(BaseModel):
+    targetTestId: UUID | None = None
+    buildId: str | None = None
 
 
 class ScheduleCommentUpdateRequest(BaseModel):
@@ -343,6 +349,27 @@ async def delete_test(test_id: UUID, user: User = Depends(api_current_user)):
     return APIResponse({
         "status": "ok",
         "response": {"deleted": test_id}
+    })
+
+
+@router.post("/test/{test_id}/move/preview", name="api.preview_test_move")
+async def preview_test_move(test_id: UUID, payload: TestMoveRequest, user: User = Depends(api_current_user)):
+    preview = await TestMoveService().preview(test_id, target_test_id=payload.targetTestId, build_id=payload.buildId)
+
+    return APIResponse({
+        "status": "ok",
+        "response": preview,
+    })
+
+
+@router.post("/test/{test_id}/move", name="api.move_test")
+async def move_test(test_id: UUID, payload: TestMoveRequest, user: User = Depends(api_current_user)):
+    result = await TestMoveService().move(test_id, target_test_id=payload.targetTestId, build_id=payload.buildId,
+                                          user=user)
+
+    return APIResponse({
+        "status": "ok",
+        "response": result,
     })
 
 

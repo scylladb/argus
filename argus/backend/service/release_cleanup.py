@@ -47,6 +47,21 @@ class ReleaseCleanupError(Exception):
     pass
 
 
+async def gather_test_runs(test: ArgusTest, *columns: str) -> list[tuple[PluginInfoBase, PluginModelBase]]:
+    """Every run of the test in every plugin table: runs recorded with its id, or stored under its build id."""
+    runs: dict[UUID, tuple[PluginInfoBase, PluginModelBase]] = {}
+    for plugin in AVAILABLE_PLUGINS.values():
+        queries = [plugin.model.find(test_id=test.id)]
+        if test.build_system_id:
+            queries.append(plugin.model.find(build_id=test.build_system_id))
+        for query in queries:
+            if columns:
+                query = query.only(*columns)
+            for run in await query.all():
+                runs.setdefault(run.id, (plugin, run))
+    return list(runs.values())
+
+
 class ReleaseCleanupService:
     def __init__(self) -> None:
         self.release_manager = ReleaseManagerService()
@@ -88,19 +103,8 @@ class ReleaseCleanupService:
                 return plugin, run
         raise ReleaseCleanupError(f"Run {run_id} does not exist")
 
-    async def _runs_of(self, test: ArgusTest) -> list[tuple[PluginInfoBase, PluginModelBase]]:
-        runs: dict[UUID, tuple[PluginInfoBase, PluginModelBase]] = {}
-        for plugin in AVAILABLE_PLUGINS.values():
-            queries = [plugin.model.find(test_id=test.id)]
-            if test.build_system_id:
-                queries.append(plugin.model.find(build_id=test.build_system_id))
-            for query in queries:
-                for run in await query.only(*RUN_KEY_COLUMNS).all():
-                    runs.setdefault(run.id, (plugin, run))
-        return list(runs.values())
-
     async def _delete_test_cascade(self, test: ArgusTest) -> None:
-        for plugin, run in await self._runs_of(test):
+        for plugin, run in await gather_test_runs(test, *RUN_KEY_COLUMNS):
             await self._delete_run_rows(plugin.model, run)
         await self._delete_test_results(test)
         await self.release_manager.delete_test(test.id)

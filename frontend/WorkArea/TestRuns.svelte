@@ -274,6 +274,16 @@
         fetchTestRuns();
     };
 
+    const handleTestMoved = async function (e) {
+        const result = e.detail;
+        if (result.mode === "merge") {
+            dispatch("testMerged", { testId, targetTestId: result.test_id });
+            return;
+        }
+        await fetchTestInfo();
+        await fetchTestRuns();
+    };
+
     const handleShowGraph = function (e) {
         clickedGraph = !clickedGraph;
     };
@@ -513,6 +523,7 @@
                         on:runClick={handleTestRunClick}
                         on:closeRun={handleTestRunClose}
                         on:runDeleted={handleRunDeleted}
+                        on:testMoved={handleTestMoved}
                         on:increaseLimit={handleIncreaseLimit}
                         on:ignoreRuns={handleIgnoreRuns}
                         on:fetchNewRuns={fetchTestRuns}

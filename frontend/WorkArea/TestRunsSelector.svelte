@@ -1,13 +1,14 @@
 <script lang="ts">
     import { createEventDispatcher, onMount } from "svelte";
     import Fa from "svelte-fa";
-    import {faBan, faChartLine, faPlus, faRefresh, faTimes, faTrash} from "@fortawesome/free-solid-svg-icons";
+    import {faArrowRightArrowLeft, faBan, faChartLine, faPlus, faRefresh, faTimes, faTrash} from "@fortawesome/free-solid-svg-icons";
     import { StatusButtonCSSClassMap } from "../Common/TestStatus";
     import { Modal } from "bootstrap";
     import { sendMessage } from "../Stores/AlertStore";
     import { ResultsRoutes } from "../Common/ResultsRoutes";
     import { fetchJson } from "../Common/ApiUtils";
     import ConfirmDeleteModal from "../Common/ConfirmDeleteModal.svelte";
+    import JobMoveModal from "./JobMoveModal.svelte";
 
     let {
         testInfo = {},
@@ -29,6 +30,7 @@
     let deleteTarget: { id: string; build_number: number } | null = $state(null);
     let deleting = $state(false);
     const canDelete = $derived(!!testInfo.release?.user_editable);
+    let moveRequested = $state(false);
 
     const confirmRunDelete = async () => {
         const run = deleteTarget;
@@ -160,6 +162,18 @@
             <Fa icon={faBan}/>
         </button>
     </div>
+    {#if canDelete}
+        <div class="me-2 mb-2 d-inline-block">
+            <button
+                class="btn btn-light"
+                title="Move job"
+                aria-label="Move job"
+                onclick={() => (moveRequested = true)}
+            >
+                <Fa icon={faArrowRightArrowLeft}/>
+            </button>
+        </div>
+    {/if}
     <div class="d-inline-block">
         <button
             class="btn btn-light"
@@ -170,6 +184,17 @@
         </button>
     </div>
 </div>
+
+{#if moveRequested}
+    <JobMoveModal
+        {testInfo}
+        onMoved={(result) => {
+            moveRequested = false;
+            dispatch("testMoved", result);
+        }}
+        onClose={() => (moveRequested = false)}
+    />
+{/if}
 
 {#if deleteTarget}
     <ConfirmDeleteModal
