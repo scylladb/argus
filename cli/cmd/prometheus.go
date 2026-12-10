@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/scylladb/argus/cli/internal/api"
@@ -121,6 +122,17 @@ var promStartCmd = &cobra.Command{
 // startPrometheus starts the Prometheus container of runID, unless it runs
 // already, and returns its host port once it is ready.
 func startPrometheus(cmd *cobra.Command, runID string) (string, error) {
+	unlock, err := lockRun(cmd.Context(), cmd.ErrOrStderr(), promDataRoot(), runID)
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
+	return startPrometheusLocked(cmd, runID)
+}
+
+// startPrometheusLocked is startPrometheus for a caller that holds the
+// run's start lock.
+func startPrometheusLocked(cmd *cobra.Command, runID string) (string, error) {
 	ctx := cmd.Context()
 	client := APIClientFrom(ctx)
 	log := logging.For(LoggerFrom(ctx), "prometheus-start")
@@ -152,6 +164,11 @@ func startPrometheus(cmd *cobra.Command, runID string) (string, error) {
 		return port, nil
 	}
 
+	// Under the lock, a data directory without a container is what a dead
+	// start left behind.
+	if fileExists(dataDir) {
+		removePromData(cmd.ErrOrStderr(), dataDir)
+	}
 	if err := claimRunDir(dataDir); err != nil {
 		return "", err
 	}
@@ -413,15 +430,54 @@ func removeOrphanDataDirs(w io.Writer, root string, listContainers func() ([]str
 	}
 }
 
-// claimRunDir creates a run's data directory and fails when it exists: another
-// start of the run holds it, or the sweep could not remove what it holds.
+// lockRun takes the start lock of runID under root, waiting while another
+// start of the run holds it, and returns its release. The lock goes with the
+// process, so a start that dies never leaves it taken.
+func lockRun(ctx context.Context, w io.Writer, root, runID string) (func(), error) {
+	path, err := childPath(root, runID+".lock")
+	if err != nil {
+		return nil, fmt.Errorf("invalid run ID: %w", err)
+	}
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		return nil, fmt.Errorf("creating data directory: %w", err)
+	}
+	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o644)
+	if err != nil {
+		return nil, fmt.Errorf("locking the start of run %s: %w", runID, err)
+	}
+	waiting := false
+	for {
+		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		if err == nil {
+			return func() { _ = f.Close() }, nil
+		}
+		if !errors.Is(err, syscall.EWOULDBLOCK) {
+			_ = f.Close()
+			return nil, fmt.Errorf("locking the start of run %s: %w", runID, err)
+		}
+		if !waiting {
+			_, _ = fmt.Fprintf(w, "waiting for another start of run %s\n", runID)
+			waiting = true
+		}
+		select {
+		case <-ctx.Done():
+			_ = f.Close()
+			return nil, ctx.Err()
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+}
+
+// claimRunDir creates a run's data directory and fails when it exists. The
+// caller holds the run's start lock, so the directory is a leftover that
+// could not be removed.
 func claimRunDir(dir string) error {
 	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
 		return fmt.Errorf("creating data directory: %w", err)
 	}
 	if err := os.Mkdir(dir, 0o755); errors.Is(err, fs.ErrExist) {
-		return fmt.Errorf("%s already exists: another start of this run may be in progress, "+
-			"otherwise remove it (files an older argus left as nobody need sudo rm -rf)", dir)
+		return fmt.Errorf("%s is left from an earlier start and could not be removed: "+
+			"remove it (files an older argus left as nobody need sudo rm -rf)", dir)
 	} else if err != nil {
 		return fmt.Errorf("creating data directory: %w", err)
 	}

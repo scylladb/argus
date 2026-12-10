@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/scylladb/argus/cli/internal/api"
 	"github.com/scylladb/argus/cli/internal/output"
@@ -51,6 +52,7 @@ type fakeGrafana struct {
 	mu       sync.Mutex
 	renders  []url.Values
 	adhocs   []string
+	deletes  []string
 	srv      *httptest.Server
 	pngBytes []byte
 }
@@ -65,12 +67,19 @@ func newFakeGrafana(t *testing.T) *fakeGrafana {
 		case r.URL.Path == "/api/health":
 			_, _ = io.WriteString(w, `{"database": "ok"}`)
 		case r.URL.Path == "/api/search":
-			_, _ = io.WriteString(w, `[{"uid": "detailed-2026-1", "title": "Detailed"}]`)
-		case r.URL.Path == "/api/dashboards/uid/detailed-2026-1":
-			_, _ = io.WriteString(w, `{"dashboard": {"uid": "detailed-2026-1", "title": "Detailed", "panels": [
-				{"id": 1, "title": "Load", "type": "timeseries"},
-				{"id": 2, "title": "Load per shard", "type": "timeseries"}]},
-				"meta": {"slug": "detailed"}}`)
+			_, _ = io.WriteString(w, `[{"uid": "detailed-2026-1", "title": "Detailed", "url": "/d/detailed-2026-1/detailed"},
+				{"uid": "detailed-io", "title": "Detailed IO", "url": "/d/detailed-io/detailed-io"}]`)
+		case r.URL.Path == "/apis/dashboard.grafana.app/v2/namespaces/default/dashboards/detailed-2026-1":
+			_, _ = io.WriteString(w, `{"spec": {"title": "Detailed",
+				"elements": {
+					"panel-1": {"kind": "Panel", "spec": {"id": 1, "title": "Load"}},
+					"panel-2": {"kind": "Panel", "spec": {"id": 2, "title": "Load per shard"}}},
+				"layout": {"kind": "GridLayout", "spec": {"items": [
+					{"kind": "GridLayoutItem", "spec": {"element": {"name": "panel-1"}}},
+					{"kind": "GridLayoutItem", "spec": {"element": {"name": "panel-2"}}}]}}}}`)
+		case r.Method == http.MethodDelete:
+			g.deletes = append(g.deletes, strings.TrimPrefix(r.URL.Path, "/api/dashboards/uid/"))
+			_, _ = io.WriteString(w, `{}`)
 		case r.URL.Path == "/api/dashboards/db":
 			body, _ := io.ReadAll(r.Body)
 			g.adhocs = append(g.adhocs, string(body))
@@ -199,6 +208,33 @@ func TestGrafanaStart_ReusesARunningGrafana(t *testing.T) {
 	assert.Equal(t, runs, strings.Count(engineLog(t, state), " run -d "))
 }
 
+// The lock covers the Grafana side too: a start that runs Prometheus and then
+// Grafana never interleaves with another start of the run.
+func TestGrafanaStart_HoldsTheRunLockUntilGrafanaRuns(t *testing.T) {
+	ctx, state, _ := promCmdEnvWith(t, map[string]string{grafanaTestStack: grafanaStack(t)})
+	newFakeGrafana(t)
+	_, err := runPromCmd(t, ctx, promStartCmd, promTestRunID)
+	require.NoError(t, err)
+	unlock, err := lockRun(ctx, io.Discard, promDataRoot(), promTestRunID)
+	require.NoError(t, err)
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := runGrafanaCmd(t, ctx, grafanaStartCmd, startFlags, "--run-id", promTestRunID)
+		done <- err
+	}()
+
+	select {
+	case err := <-done:
+		t.Fatalf("grafana start did not wait for the lock: %v", err)
+	case <-time.After(time.Second):
+	}
+	assert.NotContains(t, engineLog(t, state), "--name argus-grafana-")
+	unlock()
+
+	require.NoError(t, <-done)
+	assert.Contains(t, engineLog(t, state), "--name argus-grafana-1e72eebe")
+}
+
 // envValue returns the value of `-e name=value` on every engine log line
 // that runs container.
 func envValue(t *testing.T, log, container, name string) []string {
@@ -238,9 +274,10 @@ func TestGrafanaStop_KeepsPrometheus(t *testing.T) {
 	_, _, err := runGrafanaCmd(t, ctx, grafanaStartCmd, startFlags, "--run-id", promTestRunID)
 	require.NoError(t, err)
 
-	_, _, err = runGrafanaCmd(t, ctx, grafanaStopCmd, stopFlags, "--run-id", promTestRunID)
+	out, _, err := runGrafanaCmd(t, ctx, grafanaStopCmd, stopFlags, "--run-id", promTestRunID)
 
 	require.NoError(t, err)
+	assert.Equal(t, "Stopped and removed argus-grafana-1e72eebe and argus-grender-1e72eebe\n", out)
 	assert.Equal(t, []string{"argus-prom-1e72eebe"}, engineContainers(t, state))
 	assert.FileExists(t, filepath.Join(state, "n", "argus-mon-1e72eebe"))
 }
@@ -287,6 +324,7 @@ func TestGrafanaScreenshot_WritesThePanelOverTheRun(t *testing.T) {
 	written, err := os.ReadFile(png)
 	require.NoError(t, err)
 	assert.Equal(t, g.pngBytes, written)
+	assert.Contains(t, stderr, "also matches dashboard: Detailed IO")
 	assert.Contains(t, stderr, "also matches: 2 Load per shard")
 
 	g.mu.Lock()
@@ -309,6 +347,43 @@ func TestGrafanaScreenshot_WritesThePanelOverTheRun(t *testing.T) {
 	assert.Equal(t, 1, img.PanelID)
 	assert.Equal(t, "Load", img.Panel)
 	assert.Equal(t, "2026-05-28T13:00:00Z", img.From)
+}
+
+func TestGrafanaScreenshot_NamesTheFileAfterTheRequest(t *testing.T) {
+	ctx, _, _ := promCmdEnvWith(t, map[string]string{grafanaTestStack: grafanaStack(t)})
+	ctx = contextWithAPIClient(ctx, grafanaRunAPI(t))
+	newFakeGrafana(t)
+	dir := t.TempDir()
+	t.Chdir(dir)
+	shoot := func(args ...string) string {
+		t.Helper()
+		out, _, err := runGrafanaCmd(t, ctx, grafanaScreenshotCmd, addGrafanaScreenshotFlags,
+			append([]string{"--run-id", promTestRunID, "--dashboard", "detailed", "--panel", "load"}, args...)...)
+		require.NoError(t, err)
+		var img struct {
+			Path string `json:"path"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(out), &img))
+		return img.Path
+	}
+
+	first := shoot("--var", "node=a")
+	again := shoot("--var", "node=a")
+	other := shoot("--var", "node=b")
+	later := shoot("--var", "node=a", "--from", "1779974000")
+
+	assert.Equal(t, dir, filepath.Dir(first))
+	assert.Regexp(t, `^grafana-1e72eebe-load-[0-9a-f]{6}\.png$`, filepath.Base(first))
+	assert.Equal(t, first, again)
+	assert.NotEqual(t, first, other)
+	assert.NotEqual(t, first, later)
+	assert.FileExists(t, other)
+}
+
+func TestGrafanaImageName_ShortensALongTitle(t *testing.T) {
+	name := grafanaImageName(promTestRunID, "Requests Served per [[by]] - Coordinator, in the per server nemesis dashboard", "x")
+
+	assert.Regexp(t, `^grafana-1e72eebe-requests-served-per-by-coordinator-in-th-[0-9a-f]{6}\.png$`, name)
 }
 
 func TestGrafanaScreenshot_RefusesARunWithoutDashboards(t *testing.T) {
@@ -348,4 +423,5 @@ func TestGrafanaGraph_RendersTheQuery(t *testing.T) {
 	assert.Equal(t, query, body.Dashboard.Panels[0].Targets[0].Expr)
 	require.Len(t, g.renders, 1)
 	assert.Equal(t, "1779973200000", g.renders[0].Get("from"))
+	assert.Equal(t, []string{"argus-adhoc"}, g.deletes)
 }

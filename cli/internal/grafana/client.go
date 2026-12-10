@@ -11,6 +11,7 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"path"
 	"sort"
 	"strconv"
 	"strings"
@@ -21,7 +22,7 @@ import (
 // writes.
 const AdhocUIDPrefix = "argus-adhoc-"
 
-// Client talks to a local Grafana that grants anonymous Admin access.
+// Client talks to a local Grafana that grants anonymous Editor access.
 type Client struct {
 	base       string
 	http       *http.Client
@@ -61,43 +62,52 @@ func (c *Client) Health(ctx context.Context) error {
 	return c.getJSON(ctx, "/api/health", nil)
 }
 
-// FindDashboard returns the first dashboard whose title holds title in any
-// case, with its panels.
-func (c *Client) FindDashboard(ctx context.Context, title string) (Dashboard, error) {
+// FindDashboard returns the dashboard whose title is title in any case, or
+// else the first whose title holds it, with its panels. It also returns the
+// titles of the other dashboards that match. It never returns a graph
+// dashboard of PutAdhoc.
+func (c *Client) FindDashboard(ctx context.Context, title string) (Dashboard, []string, error) {
 	var hits []struct {
 		UID   string `json:"uid"`
 		Title string `json:"title"`
+		URL   string `json:"url"`
 	}
 	q := url.Values{"type": {"dash-db"}, "query": {title}}
 	if err := c.getJSON(ctx, "/api/search?"+q.Encode(), &hits); err != nil {
-		return Dashboard{}, fmt.Errorf("searching dashboards: %w", err)
+		return Dashboard{}, nil, fmt.Errorf("searching dashboards: %w", err)
 	}
 	want := strings.ToLower(title)
-	for _, hit := range hits {
-		if !strings.Contains(strings.ToLower(hit.Title), want) {
+	pick := -1
+	var matches []int
+	for i, hit := range hits {
+		if strings.HasPrefix(hit.UID, AdhocUIDPrefix) || !strings.Contains(strings.ToLower(hit.Title), want) {
 			continue
 		}
-		var full struct {
-			Dashboard struct {
-				UID    string  `json:"uid"`
-				Title  string  `json:"title"`
-				Panels []Panel `json:"panels"`
-			} `json:"dashboard"`
-			Meta struct {
-				Slug string `json:"slug"`
-			} `json:"meta"`
+		matches = append(matches, i)
+		if pick < 0 || (strings.EqualFold(hit.Title, title) && !strings.EqualFold(hits[pick].Title, title)) {
+			pick = i
 		}
-		if err := c.getJSON(ctx, "/api/dashboards/uid/"+url.PathEscape(hit.UID), &full); err != nil {
-			return Dashboard{}, fmt.Errorf("reading dashboard %q: %w", hit.Title, err)
-		}
-		return Dashboard{
-			UID:    full.Dashboard.UID,
-			Slug:   full.Meta.Slug,
-			Title:  full.Dashboard.Title,
-			Panels: full.Dashboard.Panels,
-		}, nil
 	}
-	return Dashboard{}, fmt.Errorf("no dashboard title contains %q", title)
+	if pick < 0 {
+		return Dashboard{}, nil, fmt.Errorf("no dashboard title contains %q", title)
+	}
+	var others []string
+	for _, i := range matches {
+		if i != pick {
+			others = append(others, hits[i].Title)
+		}
+	}
+	hit := hits[pick]
+	var full v2Dashboard
+	if err := c.getJSON(ctx, "/apis/dashboard.grafana.app/v2/namespaces/default/dashboards/"+url.PathEscape(hit.UID), &full); err != nil {
+		return Dashboard{}, nil, fmt.Errorf("reading dashboard %q: %w", hit.Title, err)
+	}
+	return Dashboard{
+		UID:    hit.UID,
+		Slug:   path.Base(hit.URL),
+		Title:  full.Spec.Title,
+		Panels: full.panels(),
+	}, others, nil
 }
 
 // PutAdhoc writes a new one-panel dashboard of p and returns it. Its panel has
@@ -136,16 +146,11 @@ func (c *Client) PutAdhoc(ctx context.Context, p AdhocPanel) (Dashboard, error) 
 	if err != nil {
 		return Dashboard{}, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/api/dashboards/db", bytes.NewReader(body))
-	if err != nil {
-		return Dashboard{}, err
-	}
-	req.Header.Set("Content-Type", "application/json")
 	var saved struct {
 		UID  string `json:"uid"`
 		Slug string `json:"slug"`
 	}
-	if err := c.doJSON(req, &saved); err != nil {
+	if err := c.sendJSON(ctx, http.MethodPost, "/api/dashboards/db", body, &saved); err != nil {
 		return Dashboard{}, fmt.Errorf("saving the graph dashboard: %w", err)
 	}
 	return Dashboard{
@@ -156,9 +161,22 @@ func (c *Client) PutAdhoc(ctx context.Context, p AdhocPanel) (Dashboard, error) 
 	}, nil
 }
 
+// DeleteDashboard deletes the dashboard uid.
+func (c *Client) DeleteDashboard(ctx context.Context, uid string) error {
+	if err := c.sendJSON(ctx, http.MethodDelete, "/api/dashboards/uid/"+url.PathEscape(uid), nil, nil); err != nil {
+		return fmt.Errorf("deleting dashboard %s: %w", uid, err)
+	}
+	return nil
+}
+
 // Render returns the PNG of one panel. It retries while the renderer answers
-// with a server error, which it does until it has started.
+// with a server error, which it does until it has started. Grafana answers
+// an unknown panel id with an image too, so the id must come from the
+// dashboard as Grafana serves it.
 func (c *Client) Render(ctx context.Context, r RenderRequest) ([]byte, error) {
+	if r.PanelID <= 0 {
+		return nil, fmt.Errorf("panel id %d: grafana has no such panel", r.PanelID)
+	}
 	deadline := time.Now().Add(c.renderWait)
 	for {
 		png, retry, err := c.renderOnce(ctx, r)
@@ -220,31 +238,34 @@ func renderURL(base string, r RenderRequest) string {
 	return fmt.Sprintf("%s/render/d-solo/%s/%s?%s", base, url.PathEscape(r.UID), url.PathEscape(r.Slug), q.Encode())
 }
 
-func (c *Client) getJSON(ctx context.Context, path string, out any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+path, nil)
+func (c *Client) getJSON(ctx context.Context, route string, out any) error {
+	return c.sendJSON(ctx, http.MethodGet, route, nil, out)
+}
+
+func (c *Client) sendJSON(ctx context.Context, method, route string, body []byte, out any) error {
+	req, err := http.NewRequestWithContext(ctx, method, c.base+route, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
-	return c.doJSON(req, out)
-}
-
-func (c *Client) doJSON(req *http.Request, out any) error {
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	body, err := io.ReadAll(resp.Body)
+	answer, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("grafana answered %d: %s", resp.StatusCode, snippet(body))
+		return fmt.Errorf("grafana answered %d: %s", resp.StatusCode, snippet(answer))
 	}
 	if out == nil {
 		return nil
 	}
-	if err := json.Unmarshal(body, out); err != nil {
+	if err := json.Unmarshal(answer, out); err != nil {
 		return errors.Join(fmt.Errorf("decoding the answer of %s", req.URL.Path), err)
 	}
 	return nil

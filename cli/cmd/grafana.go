@@ -3,12 +3,14 @@ package cmd
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -101,8 +103,9 @@ var grafanaStopCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		removeGrafanaContainers(ctx, engine, promShort(runID))
-		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Stopped and removed %s\n", grafanaPrefix+promShort(runID))
+		short := promShort(runID)
+		removeGrafanaContainers(ctx, engine, short)
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Stopped and removed %s and %s\n", grafanaPrefix+short, grafanaRendererPrefix+short)
 		return nil
 	},
 }
@@ -110,11 +113,12 @@ var grafanaStopCmd = &cobra.Command{
 var grafanaScreenshotCmd = &cobra.Command{
 	Use:   "screenshot",
 	Short: "Render one dashboard panel of a test run as a PNG",
-	Long: `Render one panel of the run's dashboards as a PNG. The dashboard and the
-panel are the first whose title contains --dashboard and --panel, in any
-case. Panels inside collapsed rows count. The other panels that match are
-listed on stderr. The time range is the run's, unless --from or --to is
-given.`,
+	Long: `Render one panel of the run's dashboards as a PNG. The dashboard is the one
+titled --dashboard, or else the first whose title contains it, in any case.
+The panel is the first in the dashboard's layout whose title contains
+--panel, in any case. Panels inside collapsed rows and tabs count. The other
+dashboards and panels that match are listed on stderr. The time range is
+the run's, unless --from or --to is given.`,
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		cmd.SilenceUsage = true
 		ctx := cmd.Context()
@@ -139,9 +143,12 @@ given.`,
 		dashTitle, _ := cmd.Flags().GetString("dashboard")
 		panelTitle, _ := cmd.Flags().GetString("panel")
 		client := grafana.NewClient("http://localhost:" + port)
-		dash, err := client.FindDashboard(ctx, dashTitle)
+		dash, otherDashes, err := client.FindDashboard(ctx, dashTitle)
 		if err != nil {
 			return err
+		}
+		for _, title := range otherDashes {
+			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "also matches dashboard: %s\n", title)
 		}
 		panel, others, err := grafana.FindPanel(dash.Panels, panelTitle)
 		if err != nil {
@@ -150,8 +157,7 @@ given.`,
 		for _, p := range others {
 			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "also matches: %d %s\n", p.ID, p.Title)
 		}
-		name := fmt.Sprintf("grafana-%s-%s-%s.png", promShort(runID), slug.Make(dash.Title), slug.Make(panel.Title))
-		return renderGrafanaPanel(cmd, client, runID, dash, panel, vars, name)
+		return renderGrafanaPanel(cmd, client, runID, dash, panel, vars, dash.UID)
 	},
 }
 
@@ -181,15 +187,20 @@ var grafanaGraphCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		name := fmt.Sprintf("grafana-%s-graph-%s.png", promShort(runID), strings.TrimPrefix(dash.UID, grafana.AdhocUIDPrefix))
-		return renderGrafanaPanel(cmd, client, runID, dash, dash.Panels[0], nil, name)
+		defer func() {
+			if err := client.DeleteDashboard(context.WithoutCancel(ctx), dash.UID); err != nil {
+				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: %v\n", err)
+			}
+		}()
+		return renderGrafanaPanel(cmd, client, runID, dash, dash.Panels[0], nil, strings.Join([]string{query, unit, legend}, "\x00"))
 	},
 }
 
 // renderGrafanaPanel renders panel over the time range of the flags or of the
-// run, writes it to --output or to defaultName, and prints what it wrote.
+// run, writes it to --output or to a name from grafanaImageName, and prints
+// what it wrote. source names what the panel shows apart from its id.
 func renderGrafanaPanel(cmd *cobra.Command, client *grafana.Client, runID string,
-	dash grafana.Dashboard, panel grafana.Panel, vars map[string]string, defaultName string,
+	dash grafana.Dashboard, panel grafana.Panel, vars map[string]string, source string,
 ) error {
 	ctx := cmd.Context()
 	from, to, err := grafanaWindow(cmd, runID)
@@ -207,7 +218,12 @@ func renderGrafanaPanel(cmd *cobra.Command, client *grafana.Client, runID string
 	}
 	path, _ := cmd.Flags().GetString("output")
 	if path == "" {
-		path = defaultName
+		path = grafanaImageName(runID, panel.Title, source, strconv.Itoa(panel.ID),
+			strconv.FormatInt(from.Unix(), 10), strconv.FormatInt(to.Unix(), 10),
+			strconv.Itoa(width), strconv.Itoa(height), grafanaVarsKey(vars))
+	}
+	if path, err = filepath.Abs(path); err != nil {
+		return fmt.Errorf("writing the panel image: %w", err)
 	}
 	if err := os.WriteFile(path, png, 0o644); err != nil {
 		return fmt.Errorf("writing the panel image: %w", err)
@@ -221,6 +237,32 @@ func renderGrafanaPanel(cmd *cobra.Command, client *grafana.Client, runID string
 		From:      from.UTC().Format(time.RFC3339),
 		To:        to.UTC().Format(time.RFC3339),
 	}))
+}
+
+// grafanaImageName returns the default file name of a panel image, in the
+// current directory: the run, the start of the panel title, and a hash of
+// parts, so a different window, size or variable writes a different file.
+func grafanaImageName(runID, title string, parts ...string) string {
+	h := sha256.New()
+	for _, p := range parts {
+		_, _ = io.WriteString(h, p)
+		_, _ = h.Write([]byte{0})
+	}
+	name := slug.Make(title)
+	if len(name) > 40 {
+		name = strings.TrimRight(name[:40], "-")
+	}
+	return fmt.Sprintf("grafana-%s-%s-%x.png", promShort(runID), name, h.Sum(nil)[:3])
+}
+
+// grafanaVarsKey returns vars as name=value lines in name order.
+func grafanaVarsKey(vars map[string]string) string {
+	lines := make([]string, 0, len(vars))
+	for name, value := range vars {
+		lines = append(lines, name+"="+value)
+	}
+	slices.Sort(lines)
+	return strings.Join(lines, "\n")
 }
 
 // grafanaWindow returns the time range of --from and --to, and takes what
@@ -335,8 +377,11 @@ func extractRunDashboards(w io.Writer, extracted, dest string) {
 		return
 	}
 	defer func() { _ = f.Close() }()
-	if _, err := grafana.ExtractDashboards(f, version, dest); err != nil {
+	n, err := grafana.ExtractDashboards(f, version, dest)
+	if err != nil {
 		_, _ = fmt.Fprintf(w, "warning: some Grafana dashboards are missing: %v\n", err)
+	} else if n.Versioned == 0 {
+		_, _ = fmt.Fprintf(w, "warning: %s holds no Grafana dashboards of version %s\n", filepath.Base(stack), version)
 	}
 }
 
@@ -402,10 +447,17 @@ func rendererRunArgs(name, network, token string) []string {
 }
 
 // startGrafana starts the run's Prometheus, Grafana and renderer, unless they
-// run already, and returns the host port of Grafana once it is ready.
+// run already, and returns the host port of Grafana once it is ready. It
+// holds the run's start lock throughout, so concurrent starts of the run
+// take turns.
 func startGrafana(cmd *cobra.Command, runID string) (string, error) {
 	ctx := cmd.Context()
-	if _, err := startPrometheus(cmd, runID); err != nil {
+	unlock, err := lockRun(ctx, cmd.ErrOrStderr(), promDataRoot(), runID)
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
+	if _, err := startPrometheusLocked(cmd, runID); err != nil {
 		return "", err
 	}
 	engine, err := containerEngine()
@@ -449,7 +501,7 @@ func startGrafana(cmd *cobra.Command, runID string) (string, error) {
 			_ = exec.CommandContext(ctx, engine, "rm", "-f", c.name).Run()
 		}
 		out, err := exec.CommandContext(ctx, engine, c.args...).CombinedOutput()
-		if err != nil && !containerExists(ctx, engine, c.name) {
+		if err != nil {
 			removeGrafanaContainers(context.WithoutCancel(ctx), engine, short)
 			return "", fmt.Errorf("%s run %s failed: %w\n%s", engine, c.name, err, out)
 		}
@@ -458,33 +510,18 @@ func startGrafana(cmd *cobra.Command, runID string) (string, error) {
 }
 
 // grafanaToken returns the token that the run's Grafana and renderer share.
-// The first start of the run creates it, and every later start, concurrent
-// ones included, reads the same token.
+// The first start of the run creates it, and every later start reads it.
+// The caller holds the run's start lock.
 func grafanaToken(runDir string) (string, error) {
 	path := filepath.Join(runDir, "grafana", "renderer-token")
 	if data, err := os.ReadFile(path); err == nil {
 		return string(data), nil
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), "renderer-token-*")
-	if err != nil {
+	token := rand.Text()
+	if err := os.WriteFile(path, []byte(token), 0o600); err != nil {
 		return "", fmt.Errorf("writing the renderer token: %w", err)
 	}
-	defer func() { _ = os.Remove(tmp.Name()) }()
-	if _, err := tmp.WriteString(rand.Text()); err != nil {
-		_ = tmp.Close()
-		return "", fmt.Errorf("writing the renderer token: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		return "", fmt.Errorf("writing the renderer token: %w", err)
-	}
-	if err := os.Link(tmp.Name(), path); err != nil && !errors.Is(err, os.ErrExist) {
-		return "", fmt.Errorf("writing the renderer token: %w", err)
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return "", fmt.Errorf("reading the renderer token: %w", err)
-	}
-	return string(data), nil
+	return token, nil
 }
 
 // awaitGrafana returns the host port of the Grafana container name once it
@@ -582,7 +619,7 @@ func addGrafanaImageFlags(c *cobra.Command) {
 	c.Flags().String("to", "", "End of the time range: Unix seconds, RFC 3339 or YYYY-MM-DD (default: the run's end, or now)")
 	c.Flags().Int("width", 1600, "Image width in pixels")
 	c.Flags().Int("height", 600, "Image height in pixels")
-	c.Flags().StringP("output", "o", "", "PNG file to write (default: a name from the run and the panel, in the current directory)")
+	c.Flags().StringP("output", "o", "", "PNG file to write (default: a name from the run, the panel and a hash of the request, in the current directory)")
 }
 
 func addGrafanaScreenshotFlags(c *cobra.Command) {

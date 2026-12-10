@@ -6,6 +6,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"context"
+	"io"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -242,20 +243,43 @@ func TestPromStart_InterruptRemovesTheContainer(t *testing.T) {
 	assert.NoDirExists(t, filepath.Join(promDataRoot(), promTestRunID))
 }
 
-// Another start of the run holds the directory and has no container yet. A
-// second start must not touch it, nor remove it when it fails.
-func TestPromStart_RefusesARunDirThatAlreadyExists(t *testing.T) {
-	ctx, state, _ := promCmdEnv(t)
+func TestPromStart_ReplacesWhatADeadStartLeft(t *testing.T) {
+	ctx, _, _ := promCmdEnv(t)
 	runDir := filepath.Join(promDataRoot(), promTestRunID)
 	require.NoError(t, os.MkdirAll(runDir, 0o755))
-	marker := filepath.Join(runDir, "prometheus.yml")
-	require.NoError(t, os.WriteFile(marker, []byte("in progress"), 0o644))
+	marker := filepath.Join(runDir, "half-extracted")
+	require.NoError(t, os.WriteFile(marker, nil, 0o644))
 
 	_, err := runPromCmd(t, ctx, promStartCmd, promTestRunID)
 
-	require.ErrorContains(t, err, "already exists")
-	assert.FileExists(t, marker)
-	assert.NotContains(t, engineLog(t, state), "run ")
+	require.NoError(t, err)
+	assert.NoFileExists(t, marker)
+	assert.FileExists(t, filepath.Join(runDir, "run_id"))
+}
+
+// A second start waits while the first holds the lock, then uses the
+// container the first one started.
+func TestPromStart_WaitsForAnotherStartOfTheRun(t *testing.T) {
+	ctx, state, _ := promCmdEnv(t)
+	unlock, err := lockRun(ctx, io.Discard, promDataRoot(), promTestRunID)
+	require.NoError(t, err)
+	done := make(chan error, 1)
+	go func() {
+		_, err := runPromCmd(t, ctx, promStartCmd, promTestRunID)
+		done <- err
+	}()
+
+	select {
+	case err := <-done:
+		t.Fatalf("the second start did not wait: %v", err)
+	case <-time.After(time.Second):
+	}
+	require.NoError(t, os.MkdirAll(filepath.Join(state, "c"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(state, "c", "argus-prom-1e72eebe"), nil, 0o644))
+	unlock()
+
+	require.NoError(t, <-done)
+	assert.NotContains(t, engineLog(t, state), " run -d ")
 }
 
 func TestPromStop_RemovesTheRunDirAndKeepsTheArchive(t *testing.T) {

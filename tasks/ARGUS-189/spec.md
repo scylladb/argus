@@ -41,7 +41,7 @@ flowchart LR
 - **Prometheus** start creates the run network and runs Prometheus on it under the alias `prometheus`. A running container cannot join a network later on rootless Podman, whose default network mode is `pasta`. So the network lives with Prometheus, and `grafana stop` leaves it.
 - **Grafana** takes its datasource and dashboards from read-only provisioning mounts and keeps its own database inside the container. It grants anonymous Editor access, enough to save a graph dashboard, and publishes on loopback only.
 - **The renderer** has no published port. Only Grafana calls it. The two share a random token (`GF_RENDERING_RENDERER_TOKEN`, `AUTH_TOKEN`), because Grafana refuses to start with the default one. The first start of the run writes it to the run directory, so a concurrent start and a replaced renderer use the same token.
-- **A start** reuses every container that runs, replaces one that exited, and accepts a name conflict when a concurrent start of the same run created the container first.
+- **A start** holds a per-run `flock` on `<run-id>.lock` beside the run directory, from the Prometheus side to Grafana's health check, so concurrent starts of one run take turns and the later ones reuse what the first started. A start reuses every container that runs and replaces one that exited. The lock goes with the process, so a data directory without a container, found under the lock, is what a dead start left: the start removes it.
 - **Prometheus start** also extracts the dashboards from the monitor-set archive, which it already unpacks, into the run's data directory. They live and expire with that directory.
 
 A screenshot, from a cold start:
@@ -60,8 +60,8 @@ sequenceDiagram
     C->>E: start network and Prometheus if missing (downloads the monitor-set)
     C->>E: start renderer and Grafana if missing
     C->>G: GET /api/search?query=D
-    C->>G: GET /api/dashboards/uid/{uid}
-    C->>C: first panel whose title holds P, depth first
+    C->>G: GET /apis/dashboard.grafana.app/v2/.../dashboards/{uid}
+    C->>C: first panel in layout order whose title holds P
     C->>A: run start_time, end_time
     C->>G: GET /render/d-solo/{uid}/{slug}?panelId=…
     G->>R: render
@@ -73,7 +73,8 @@ sequenceDiagram
 
 `graph` replaces the two lookups with one `POST /api/dashboards/db` of a new
 ad-hoc dashboard, `argus-adhoc-<random>`, so concurrent graphs never share
-one. `grafana start` stops after the containers and prints the
+one, and deletes it after the render. The dashboard search skips that uid
+prefix. `grafana start` stops after the containers and prints the
 Grafana URL.
 
 Naming a run:
@@ -87,14 +88,21 @@ flowchart TD
     B -->|several runs| E2[error listing run_id and plugin of each]
 ```
 
-Matching: titles match as case-insensitive substrings. The first dashboard
-in search order wins. Panels are searched depth first, including the nested
-`panels` of collapsed rows, and the first match wins. Every other matching
-panel goes to stderr with its id and title.
+Matching: titles match as case-insensitive substrings. A dashboard whose
+title equals `--dashboard` in any case wins, else the first in search order.
+Grafana serves every dashboard, a v1 add-on or a v2 resource from
+scylla-monitoring for Grafana 13, in the v2 shape: the CLI walks its layout
+(rows, tabs, grids) for the placed panels in display order, collapsed rows
+and tabs included, and the first match wins. Every other matching dashboard
+and panel goes to stderr. Panel ids come from that v2 answer, where Grafana
+gives a panel without an id the one it renders it under.
 
 | Condition | Behavior |
 |---|---|
 | The archive has no `monitoring_data_stack_*` | Grafana starts with no dashboards; `screenshot` fails, naming the run and pointing to `graph` |
+| The stack has no dashboard under `grafana/build/ver_<ver>/` | Prometheus start warns, naming the archive and the version |
+| A panel id is 0 or below | `Render` refuses it: Grafana answers an unknown id with a 200 "Panel not found" image |
+| Another start of the run holds the lock | Wait, saying so on stderr, then reuse what it started |
 | No dashboard or panel matches | Fail, naming the title that missed; for a panel, list the dashboard's panel titles |
 | The renderer answers 5xx while it starts | Retry for up to 60 s, then fail with Grafana's body |
 | Grafana's `/api/health` is not 200 within 2 min | Fail with the tail of the Grafana container log, and remove the Grafana containers |
@@ -112,11 +120,13 @@ GET /api/v1/test/{build_id}/{build_number}           # Argus: runs[].run_id, run
 GET /api/v1/run/{plugin}/{run_id}                    # Argus: start_time, end_time, logs
 monitor-set-*.tar.zst
   */monitoring_data_stack_{branch}_{ver}.tar.gz      # first one found
-    */grafana/build/ver_{ver}/*.json                 # dashboards, top level object
+    */grafana/build/ver_{ver}/*.json                 # dashboards: panels or rows, or apiVersion dashboard.grafana.app/* with spec.elements
     */sct_monitoring_addons/*.json                   # dashboards, or {"dashboard": {...}}
 GET  /api/search?query={title}&type=dash-db          # Grafana: [].uid, [].title, [].url
-GET  /api/dashboards/uid/{uid}                       # Grafana: dashboard.panels[].{id,title,type,panels}, meta.slug
+GET  /apis/dashboard.grafana.app/v2/namespaces/default/dashboards/{uid}
+                                                     # Grafana: spec.title, spec.elements{kind, spec.{id,title,vizConfig.group}}, spec.layout
 POST /api/dashboards/db                              # Grafana: {dashboard, overwrite: true} -> uid, slug
+DELETE /api/dashboards/uid/{uid}                     # Grafana: the ad-hoc dashboard after its render
 GET  /render/d-solo/{uid}/{slug}?panelId={id}&from={ms}&to={ms}&width={w}&height={h}&tz=UTC&var-{name}={value}
                                                      # Grafana: image/png
 ```
@@ -140,10 +150,11 @@ argus prometheus stop    <run> | --all               # also removes the run's Gr
 
 `<t>` is Unix seconds, RFC 3339 or `YYYY-MM-DD`, the formats `argus run
 events` takes. The default `-o` is
-`./grafana-<run8>-<dashboard slug>-<panel slug>.png`, and
-`./grafana-<run8>-graph-<random>.png` for `graph`, from its dashboard uid. An existing file is
-overwritten. The command prints this value, as a key and value table in text
-mode:
+`./grafana-<run8>-<panel slug, 40 chars at most>-<hash6>.png`. The hash covers
+the dashboard uid, or the query, unit and legend of `graph`, the panel id,
+the range, the size and the variables, so the same request rewrites its own
+file and any other writes a new one. The command prints this value, `path`
+absolute, as a key and value table in text mode:
 
 ```go
 type GrafanaImage struct {
@@ -160,6 +171,7 @@ type GrafanaImage struct {
 The run's files in the cache, all owned by the user:
 
 ```text
+~/.cache/argus-cli/prometheus/<run-id>.lock         # the start lock
 ~/.cache/argus-cli/prometheus/<run-id>/
   grafana/provisioning/datasources/prometheus.yaml   # name and uid "prometheus", isDefault, http://prometheus:9090
   grafana/provisioning/dashboards/argus.yaml         # file provider on /var/lib/grafana/dashboards
@@ -178,30 +190,32 @@ no container calls:
 
 ```go
 type Panel struct {
-	ID     int     `json:"id"`
-	Title  string  `json:"title"`
-	Type   string  `json:"type"`
-	Panels []Panel `json:"panels"`
+	ID    int
+	Title string
+	Type  string
 }
 
 type Dashboard struct {
 	UID    string
 	Slug   string
 	Title  string
-	Panels []Panel
+	Panels []Panel // placed panels in layout order
 }
+
+type Extracted struct{ Versioned, Addons int }
 
 func IsStackArchive(name string) bool
 func StackVersion(archiveName string) (string, error)
-func ExtractDashboards(r io.Reader, version, dest string) (int, error)
+func ExtractDashboards(r io.Reader, version, dest string) (Extracted, error)
 func FindPanel(panels []Panel, title string) (match Panel, others []Panel, err error)
 
 type Client struct{ /* base URL, http.Client */ }
 
 func NewClient(baseURL string) *Client
 func (c *Client) Health(ctx context.Context) error
-func (c *Client) FindDashboard(ctx context.Context, title string) (Dashboard, error)
+func (c *Client) FindDashboard(ctx context.Context, title string) (Dashboard, []string, error)
 func (c *Client) PutAdhoc(ctx context.Context, p AdhocPanel) (Dashboard, error)
+func (c *Client) DeleteDashboard(ctx context.Context, uid string) error
 func (c *Client) Render(ctx context.Context, r RenderRequest) ([]byte, error)
 
 type AdhocPanel struct{ Query, Title, Unit, Legend string }
@@ -221,6 +235,7 @@ type RenderRequest struct {
 |---|---|
 | The renderer image is large (~1 GB), so the first pull is slow | Pulled once per host. The docs say so, and `start` shows the engine's pull progress on stderr |
 | `latest` Grafana drops support for a panel type in old dashboards | Generated dashboards use only modern panel types. Pin a tag if a live check fails |
+| Grafana changes the v2 dashboard API | The v2 shape is what scylla-monitoring ships for Grafana 13; checked live on Grafana 13.4. Pin a tag if it moves |
 | Rootless Podman or an old Docker lacks DNS on a user network | Both have it by default (netavark, Docker user networks). Checked live on Docker 29 and rootless Podman 6.2 |
 | A dashboard variable picks a value that hides the data | Grafana picks the first `cluster` itself, as the live check showed. `--var <name>=<value>` sets any variable |
 | A PromQL expression in `--query` reaches Grafana as dashboard JSON | It is a JSON string field, marshalled, never templated |
@@ -242,4 +257,8 @@ type RenderRequest struct {
 - Time flags take the formats of `argus run events`, so the CLI has one time syntax. (build)
 - Anonymous Grafana access is Editor, not Admin, so a local user cannot add a data source through it. (review)
 - The renderer token lives in the run directory, not in each start, so concurrent starts agree on it. (review)
+- The CLI reads dashboards through Grafana's v2 API, not `/api/dashboards/uid`, because scylla-monitoring ships v2 dashboards with tabs that the v1 view cannot hold, and because Grafana there gives a panel without an id the one it renders it under. (review)
+- A per-run `flock` serializes the starts of one run, instead of failing on the existing run directory, so parallel `graph` and `screenshot` calls on a cold run all succeed and a dead start's leftovers clear themselves. (review)
+- An exact dashboard title beats a substring match, so a short title such as `spresso` stays reachable when longer titles contain it. (review)
+- The default file name hashes the request, so screenshots of one panel over different ranges or variables never overwrite each other. (review)
 - Grafana keeps no data on the host, so its database never outlives the container and never belongs to another user. (spec)

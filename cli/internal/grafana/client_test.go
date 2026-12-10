@@ -25,27 +25,66 @@ func serve(t *testing.T, h http.HandlerFunc) *Client {
 	return c
 }
 
-func TestFindDashboard_TakesTheFirstTitleThatHoldsTheString(t *testing.T) {
+const v2Path = "/apis/dashboard.grafana.app/v2/namespaces/default/dashboards/"
+
+func TestFindDashboard_ReadsThePanelsOfTheFirstMatch(t *testing.T) {
 	c := serve(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/search":
 			assert.Equal(t, "detailed", r.URL.Query().Get("query"))
 			assert.Equal(t, "dash-db", r.URL.Query().Get("type"))
-			_, _ = io.WriteString(w, `[{"uid": "a", "title": "Advanced"}, {"uid": "d1", "title": "Detailed"}, {"uid": "d2", "title": "Detailed 2"}]`)
-		case "/api/dashboards/uid/d1":
-			_, _ = io.WriteString(w, `{"dashboard": {"uid": "d1", "title": "Detailed",
-				"panels": [{"id": 2, "title": "Load", "type": "timeseries"}]},
-				"meta": {"slug": "detailed"}}`)
+			_, _ = io.WriteString(w, `[{"uid": "a", "title": "Advanced", "url": "/d/a/advanced"},
+				{"uid": "d1", "title": "Detailed 1", "url": "/d/d1/detailed-1"},
+				{"uid": "d2", "title": "Detailed 2", "url": "/d/d2/detailed-2"}]`)
+		case v2Path + "d1":
+			_, _ = io.WriteString(w, v2Layout)
 		default:
 			http.NotFound(w, r)
 		}
 	})
 
-	dash, err := c.FindDashboard(context.Background(), "detailed")
+	dash, others, err := c.FindDashboard(context.Background(), "detailed")
 
 	require.NoError(t, err)
-	assert.Equal(t, Dashboard{UID: "d1", Slug: "detailed", Title: "Detailed",
-		Panels: []Panel{{ID: 2, Title: "Load", Type: "timeseries"}}}, dash)
+	assert.Equal(t, "d1", dash.UID)
+	assert.Equal(t, "detailed-1", dash.Slug)
+	assert.Equal(t, "Detailed", dash.Title)
+	require.Len(t, dash.Panels, 4)
+	assert.Equal(t, Panel{ID: 7, Title: "Load per shard", Type: "timeseries"}, dash.Panels[3])
+	assert.Equal(t, []string{"Detailed 2"}, others)
+}
+
+func TestFindDashboard_PrefersTheExactTitle(t *testing.T) {
+	var read string
+	c := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/api/search":
+			_, _ = io.WriteString(w, `[{"uid": "n", "title": "[longevity-spresso] Per Server Nemesis", "url": "/d/n/x"},
+				{"uid": "s", "title": "Spresso", "url": "/d/s/spresso"}]`)
+		case strings.HasPrefix(r.URL.Path, v2Path):
+			read = strings.TrimPrefix(r.URL.Path, v2Path)
+			_, _ = io.WriteString(w, `{"spec": {"title": "Spresso"}}`)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+
+	dash, others, err := c.FindDashboard(context.Background(), "spresso")
+
+	require.NoError(t, err)
+	assert.Equal(t, "s", read)
+	assert.Equal(t, "s", dash.UID)
+	assert.Equal(t, []string{"[longevity-spresso] Per Server Nemesis"}, others)
+}
+
+func TestFindDashboard_SkipsGraphDashboards(t *testing.T) {
+	c := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `[{"uid": "`+AdhocUIDPrefix+`abc", "title": "argus adhoc"}]`)
+	})
+
+	_, _, err := c.FindDashboard(context.Background(), "argus")
+
+	require.ErrorContains(t, err, `no dashboard title contains "argus"`)
 }
 
 func TestFindDashboard_NamesTheTitleOnAMiss(t *testing.T) {
@@ -53,10 +92,22 @@ func TestFindDashboard_NamesTheTitleOnAMiss(t *testing.T) {
 		_, _ = io.WriteString(w, `[{"uid": "a", "title": "Advanced"}]`)
 	})
 
-	_, err := c.FindDashboard(context.Background(), "Detailed")
+	_, _, err := c.FindDashboard(context.Background(), "Detailed")
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), `"Detailed"`)
+}
+
+func TestDeleteDashboard_DeletesByUID(t *testing.T) {
+	var got string
+	c := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		got = r.Method + " " + r.URL.Path
+		_, _ = io.WriteString(w, `{"title": "argus adhoc"}`)
+	})
+
+	require.NoError(t, c.DeleteDashboard(context.Background(), "argus-adhoc-abc"))
+
+	assert.Equal(t, "DELETE /api/dashboards/uid/argus-adhoc-abc", got)
 }
 
 func TestPutAdhoc_SendsTheQueryAsAJSONString(t *testing.T) {
@@ -183,6 +234,16 @@ func TestRender_FailsWithTheBodyWhenTheRendererStaysDown(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "502")
 	assert.Contains(t, err.Error(), "renderer unavailable")
+}
+
+func TestRender_RefusesAPanelWithoutAnID(t *testing.T) {
+	calls := 0
+	c := serve(t, func(http.ResponseWriter, *http.Request) { calls++ })
+
+	_, err := c.Render(context.Background(), RenderRequest{UID: "d1", Slug: "s", PanelID: 0})
+
+	require.ErrorContains(t, err, "panel id 0")
+	assert.Zero(t, calls)
 }
 
 func TestRender_RefusesAnAnswerThatIsNoImage(t *testing.T) {

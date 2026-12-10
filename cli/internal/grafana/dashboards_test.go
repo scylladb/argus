@@ -71,6 +71,9 @@ func dirNames(t *testing.T, dir string) []string {
 
 const dashJSON = `{"title": "Detailed", "uid": "detailed-2026-1", "panels": []}`
 
+const dashV2JSON = `{"apiVersion": "dashboard.grafana.app/v2", "kind": "Dashboard",
+	"metadata": {"name": "detailed-master"}, "spec": {"title": "Detailed", "elements": {}, "layout": {}}}`
+
 func TestExtractDashboards_KeepsTheRunVersionAndTheAddons(t *testing.T) {
 	dest := filepath.Join(t.TempDir(), "dashboards")
 	archive := tarGz(t, map[string]string{
@@ -86,7 +89,7 @@ func TestExtractDashboards_KeepsTheRunVersionAndTheAddons(t *testing.T) {
 	n, err := ExtractDashboards(archive, "2026.1", dest)
 
 	require.NoError(t, err)
-	assert.Equal(t, 2, n)
+	assert.Equal(t, Extracted{Versioned: 1, Addons: 1}, n)
 	assert.ElementsMatch(t, []string{"scylla-detailed.2026.1.json", "scylla-dash-per-server.json"}, dirNames(t, dest))
 
 	raw, err := os.ReadFile(filepath.Join(dest, "scylla-dash-per-server.json"))
@@ -100,6 +103,22 @@ func TestExtractDashboards_KeepsTheRunVersionAndTheAddons(t *testing.T) {
 	assert.Equal(t, os.FileMode(0o644), info.Mode().Perm())
 }
 
+func TestExtractDashboards_KeepsAGrafana13Dashboard(t *testing.T) {
+	dest := filepath.Join(t.TempDir(), "dashboards")
+	archive := tarGz(t, map[string]string{
+		"scylla-monitoring/grafana/build/ver_master/scylla-detailed.master.json": dashV2JSON,
+		"scylla-monitoring/grafana/build/ver_master/other.master.json":           `{"apiVersion": "v1", "kind": "ConfigMap", "spec": {"elements": {}}}`,
+	})
+
+	n, err := ExtractDashboards(archive, "master", dest)
+
+	require.NoError(t, err)
+	assert.Equal(t, Extracted{Versioned: 1}, n)
+	raw, err := os.ReadFile(filepath.Join(dest, "scylla-detailed.master.json"))
+	require.NoError(t, err)
+	assert.JSONEq(t, dashV2JSON, string(raw))
+}
+
 func TestExtractDashboards_SuffixesADuplicateName(t *testing.T) {
 	dest := filepath.Join(t.TempDir(), "dashboards")
 	archive := tarGz(t, map[string]string{
@@ -110,7 +129,7 @@ func TestExtractDashboards_SuffixesADuplicateName(t *testing.T) {
 	n, err := ExtractDashboards(archive, "2026.1", dest)
 
 	require.NoError(t, err)
-	assert.Equal(t, 2, n)
+	assert.Equal(t, Extracted{Addons: 2}, n)
 	assert.ElementsMatch(t, []string{"dash.json", "dash-2.json"}, dirNames(t, dest))
 }
 
@@ -126,7 +145,7 @@ func TestExtractDashboards_SkipsAnOversizedFile(t *testing.T) {
 	n, err := ExtractDashboards(archive, "2026.1", dest)
 
 	require.NoError(t, err)
-	assert.Equal(t, 1, n)
+	assert.Equal(t, Extracted{Addons: 1}, n)
 	assert.Equal(t, []string{"small.json"}, dirNames(t, dest))
 }
 
@@ -135,17 +154,49 @@ func TestExtractDashboards_RefusesAStreamThatIsNotGzip(t *testing.T) {
 	assert.Error(t, err)
 }
 
-func TestFindPanel_TakesTheFirstMatchDepthFirst(t *testing.T) {
+// v2Layout is the Grafana 13 shape of a dashboard whose first row holds Load
+// and Writes, whose collapsed second row holds tabs, and whose second tab
+// holds Load per shard.
+const v2Layout = `{"spec": {"title": "Detailed",
+	"elements": {
+		"panel-1": {"kind": "Panel", "spec": {"id": 1, "title": "Load", "vizConfig": {"group": "timeseries"}}},
+		"panel-3": {"kind": "Panel", "spec": {"id": 3, "title": "Writes", "vizConfig": {"group": "stat"}}},
+		"panel-7": {"kind": "Panel", "spec": {"id": 7, "title": "Load per shard", "vizConfig": {"group": "timeseries"}}},
+		"panel-9": {"kind": "Panel", "spec": {"id": 9, "title": "", "vizConfig": {"group": "text"}}},
+		"panel-5": {"kind": "Panel", "spec": {"id": 5, "title": "Unplaced"}}
+	},
+	"layout": {"kind": "RowsLayout", "spec": {"rows": [
+		{"kind": "RowsLayoutRow", "spec": {"title": "Overview", "layout": {"kind": "GridLayout", "spec": {"items": [
+			{"kind": "GridLayoutItem", "spec": {"element": {"kind": "ElementReference", "name": "panel-1"}}},
+			{"kind": "GridLayoutItem", "spec": {"element": {"kind": "ElementReference", "name": "panel-3"}}}]}}}},
+		{"kind": "RowsLayoutRow", "spec": {"title": "Shards", "collapse": true, "layout": {"kind": "TabsLayout", "spec": {"tabs": [
+			{"kind": "TabsLayoutTab", "spec": {"title": "Notes", "layout": {"kind": "AutoGridLayout", "spec": {"items": [
+				{"kind": "AutoGridLayoutItem", "spec": {"element": {"kind": "ElementReference", "name": "panel-9"}}}]}}}},
+			{"kind": "TabsLayoutTab", "spec": {"title": "Per shard", "layout": {"kind": "GridLayout", "spec": {"items": [
+				{"kind": "GridLayoutItem", "spec": {"element": {"kind": "ElementReference", "name": "panel-7"}}}]}}}}
+		]}}}}
+	]}}}}`
+
+func TestV2Panels_FollowsTheLayoutThroughRowsAndTabs(t *testing.T) {
+	var d v2Dashboard
+	require.NoError(t, json.Unmarshal([]byte(v2Layout), &d))
+
+	assert.Equal(t, []Panel{
+		{ID: 1, Title: "Load", Type: "timeseries"},
+		{ID: 3, Title: "Writes", Type: "stat"},
+		{ID: 9, Title: "", Type: "text"},
+		{ID: 7, Title: "Load per shard", Type: "timeseries"},
+	}, d.panels())
+}
+
+func TestFindPanel_TakesTheFirstMatch(t *testing.T) {
 	panels := []Panel{
-		{ID: 1, Title: "Overview", Type: "row"},
 		{ID: 2, Title: "Load", Type: "timeseries"},
-		{ID: 3, Title: "LWT", Type: "row", Panels: []Panel{
-			{ID: 4, Title: "LWT load", Type: "timeseries"},
-		}},
+		{ID: 4, Title: "LWT load", Type: "timeseries"},
 		{ID: 5, Title: "Load per shard", Type: "timeseries"},
 	}
 
-	match, others, err := FindPanel(panels, "load")
+	match, others, err := FindPanel(panels, "LOAD")
 
 	require.NoError(t, err)
 	assert.Equal(t, 2, match.ID)
@@ -154,30 +205,9 @@ func TestFindPanel_TakesTheFirstMatchDepthFirst(t *testing.T) {
 	assert.Equal(t, 5, others[1].ID)
 }
 
-func TestFindPanel_ReachesTheChildrenOfACollapsedRow(t *testing.T) {
-	panels := []Panel{
-		{ID: 1, Title: "CDC", Type: "row", Panels: []Panel{
-			{ID: 7, Title: "CDC operations", Type: "timeseries"},
-		}},
-	}
-
-	match, _, err := FindPanel(panels, "CDC OPER")
-
-	require.NoError(t, err)
-	assert.Equal(t, 7, match.ID)
-}
-
-func TestFindPanel_NeverMatchesARow(t *testing.T) {
-	panels := []Panel{{ID: 1, Title: "Disk", Type: "row"}}
-
-	_, _, err := FindPanel(panels, "disk")
-
-	assert.Error(t, err)
-}
-
 func TestFindPanel_ListsTheTitlesOnAMiss(t *testing.T) {
 	panels := []Panel{
-		{ID: 1, Title: "Info", Type: "row"},
+		{ID: 1, Title: "", Type: "text"},
 		{ID: 2, Title: "Load", Type: "timeseries"},
 		{ID: 3, Title: "Reads", Type: "stat"},
 	}
@@ -185,8 +215,5 @@ func TestFindPanel_ListsTheTitlesOnAMiss(t *testing.T) {
 	_, _, err := FindPanel(panels, "memory")
 
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), `"memory"`)
-	assert.Contains(t, err.Error(), "Load")
-	assert.Contains(t, err.Error(), "Reads")
-	assert.NotContains(t, err.Error(), "Info")
+	assert.Equal(t, "no panel title contains \"memory\"; the panels are:\n  Load\n  Reads", err.Error())
 }

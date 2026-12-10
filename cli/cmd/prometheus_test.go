@@ -422,7 +422,7 @@ func TestClaimRunDir_CreatesTheDir(t *testing.T) {
 	assert.DirExists(t, dir)
 }
 
-// The dir of a start in progress, or a leftover the sweep could not remove.
+// A leftover that could not be removed.
 func TestClaimRunDir_RefusesAnExistingDir(t *testing.T) {
 	dir := makeRunDir(t, t.TempDir(), promTestRunID, false)
 	marker := filepath.Join(dir, "wal", "00000000")
@@ -432,7 +432,7 @@ func TestClaimRunDir_RefusesAnExistingDir(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), dir)
-	assert.Contains(t, err.Error(), "already exists")
+	assert.Contains(t, err.Error(), "could not be removed")
 	assert.FileExists(t, marker)
 }
 

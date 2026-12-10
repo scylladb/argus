@@ -24,21 +24,84 @@ const (
 // dashboards stay under a few MB.
 var maxDashboardSize int64 = 64 << 20
 
-// Panel is a panel of a dashboard. A row keeps its children in Panels while
-// it is collapsed.
+// Panel is a panel of a dashboard.
 type Panel struct {
-	ID     int     `json:"id"`
-	Title  string  `json:"title"`
-	Type   string  `json:"type"`
-	Panels []Panel `json:"panels"`
+	ID    int
+	Title string
+	Type  string
 }
 
-// Dashboard is a dashboard that a local Grafana serves.
+// Dashboard is a dashboard that a local Grafana serves, with its panels in
+// layout order.
 type Dashboard struct {
 	UID    string
 	Slug   string
 	Title  string
 	Panels []Panel
+}
+
+// v2Dashboard is a dashboard in the dashboard.grafana.app/v2 shape, the one
+// Grafana serves every dashboard in, whatever shape its file has.
+type v2Dashboard struct {
+	Spec struct {
+		Title    string               `json:"title"`
+		Elements map[string]v2Element `json:"elements"`
+		Layout   v2Node               `json:"layout"`
+	} `json:"spec"`
+}
+
+type v2Element struct {
+	Kind string `json:"kind"`
+	Spec struct {
+		ID        int    `json:"id"`
+		Title     string `json:"title"`
+		VizConfig struct {
+			Group string `json:"group"`
+		} `json:"vizConfig"`
+	} `json:"spec"`
+}
+
+// v2Node is a layout, a row, a tab or a layout item.
+type v2Node struct {
+	Spec struct {
+		Rows    []v2Node `json:"rows"`
+		Tabs    []v2Node `json:"tabs"`
+		Items   []v2Node `json:"items"`
+		Layout  *v2Node  `json:"layout"`
+		Element *struct {
+			Name string `json:"name"`
+		} `json:"element"`
+	} `json:"spec"`
+}
+
+// panels returns the panels that the layout places, in layout order: rows
+// and tabs in turn, collapsed ones included.
+func (d v2Dashboard) panels() []Panel {
+	var panels []Panel
+	seen := map[string]bool{}
+	var walk func(n v2Node)
+	walk = func(n v2Node) {
+		if ref := n.Spec.Element; ref != nil && !seen[ref.Name] {
+			seen[ref.Name] = true
+			if e, ok := d.Spec.Elements[ref.Name]; ok {
+				typ := e.Spec.VizConfig.Group
+				if typ == "" {
+					typ = e.Kind
+				}
+				panels = append(panels, Panel{ID: e.Spec.ID, Title: e.Spec.Title, Type: typ})
+			}
+		}
+		if n.Spec.Layout != nil {
+			walk(*n.Spec.Layout)
+		}
+		for _, list := range [][]v2Node{n.Spec.Rows, n.Spec.Tabs, n.Spec.Items} {
+			for _, child := range list {
+				walk(child)
+			}
+		}
+	}
+	walk(d.Spec.Layout)
+	return panels
 }
 
 // IsStackArchive reports whether name is the monitoring stack archive of an
@@ -61,31 +124,38 @@ func StackVersion(name string) (string, error) {
 	return rest[i+1:], nil
 }
 
+// Extracted counts the dashboards that ExtractDashboards wrote.
+type Extracted struct {
+	Versioned int // from grafana/build/ver_<version>
+	Addons    int // from sct_monitoring_addons
+}
+
 // ExtractDashboards reads the gzip tar stream of a monitoring stack archive
 // and writes the dashboards of version, and the SCT add-on dashboards, flat
-// into dest. It returns how many it wrote.
-func ExtractDashboards(r io.Reader, version, dest string) (int, error) {
+// into dest.
+func ExtractDashboards(r io.Reader, version, dest string) (Extracted, error) {
+	var n Extracted
 	gz, err := gzip.NewReader(r)
 	if err != nil {
-		return 0, fmt.Errorf("reading monitoring stack: %w", err)
+		return n, fmt.Errorf("reading monitoring stack: %w", err)
 	}
 	defer func() { _ = gz.Close() }()
 
 	verDir := "/grafana/build/ver_" + version
-	written := 0
 	tr := tar.NewReader(gz)
 	for {
 		hdr, err := tr.Next()
 		if errors.Is(err, io.EOF) {
-			return written, nil
+			return n, nil
 		}
 		if err != nil {
-			return written, fmt.Errorf("reading monitoring stack: %w", err)
+			return n, fmt.Errorf("reading monitoring stack: %w", err)
 		}
 		name := path.Clean("/" + hdr.Name)
 		dir := path.Dir(name)
+		versioned := strings.HasSuffix(dir, verDir)
 		if hdr.Typeflag != tar.TypeReg || path.Ext(name) != ".json" ||
-			(!strings.HasSuffix(dir, verDir) && !strings.HasSuffix(dir, "/sct_monitoring_addons")) {
+			(!versioned && !strings.HasSuffix(dir, "/sct_monitoring_addons")) {
 			continue
 		}
 		if hdr.Size > maxDashboardSize {
@@ -93,21 +163,26 @@ func ExtractDashboards(r io.Reader, version, dest string) (int, error) {
 		}
 		raw, err := io.ReadAll(io.LimitReader(tr, maxDashboardSize))
 		if err != nil {
-			return written, fmt.Errorf("reading %s: %w", hdr.Name, err)
+			return n, fmt.Errorf("reading %s: %w", hdr.Name, err)
 		}
 		dash, ok := dashboardJSON(raw)
 		if !ok {
 			continue
 		}
 		if err := writeDashboard(dest, path.Base(name), dash); err != nil {
-			return written, err
+			return n, err
 		}
-		written++
+		if versioned {
+			n.Versioned++
+		} else {
+			n.Addons++
+		}
 	}
 }
 
 // dashboardJSON returns the dashboard object in raw, unwrapping
-// {"dashboard": {...}}, and false when raw holds no dashboard.
+// {"dashboard": {...}}, and false when raw holds no dashboard. A dashboard
+// has panels or rows, or is a dashboard.grafana.app resource with elements.
 func dashboardJSON(raw []byte) ([]byte, bool) {
 	var obj map[string]json.RawMessage
 	if json.Unmarshal(raw, &obj) != nil {
@@ -122,7 +197,23 @@ func dashboardJSON(raw []byte) ([]byte, bool) {
 	}
 	_, panels := obj["panels"]
 	_, rows := obj["rows"]
-	return raw, panels || rows
+	return raw, panels || rows || isResource(obj)
+}
+
+// isResource reports whether obj is a dashboard.grafana.app/v2 dashboard,
+// the shape scylla-monitoring generates for Grafana 13.
+func isResource(obj map[string]json.RawMessage) bool {
+	var apiVersion string
+	if json.Unmarshal(obj["apiVersion"], &apiVersion) != nil ||
+		!strings.HasPrefix(apiVersion, "dashboard.grafana.app/") {
+		return false
+	}
+	var spec map[string]json.RawMessage
+	if json.Unmarshal(obj["spec"], &spec) != nil {
+		return false
+	}
+	_, elements := spec["elements"]
+	return elements
 }
 
 // writeDashboard writes data as dir/base, or as base with a -2, -3 suffix
@@ -153,25 +244,21 @@ func writeDashboard(dir, base string, data []byte) error {
 	}
 }
 
-// FindPanel returns the first panel, depth first, whose title holds title in
-// any case, and every other panel that matches. Rows never match.
+// FindPanel returns the first panel whose title holds title in any case, and
+// every other panel that matches.
 func FindPanel(panels []Panel, title string) (Panel, []Panel, error) {
 	want := strings.ToLower(title)
 	var matches []Panel
 	var titles []string
-	var walk func([]Panel)
-	walk = func(ps []Panel) {
-		for _, p := range ps {
-			if p.Type != "row" {
-				titles = append(titles, p.Title)
-				if strings.Contains(strings.ToLower(p.Title), want) {
-					matches = append(matches, p)
-				}
-			}
-			walk(p.Panels)
+	for _, p := range panels {
+		if p.Title == "" {
+			continue
+		}
+		titles = append(titles, p.Title)
+		if strings.Contains(strings.ToLower(p.Title), want) {
+			matches = append(matches, p)
 		}
 	}
-	walk(panels)
 	if len(matches) == 0 {
 		return Panel{}, nil, fmt.Errorf("no panel title contains %q; the panels are:\n  %s",
 			title, strings.Join(titles, "\n  "))

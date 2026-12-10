@@ -390,14 +390,18 @@ Every command takes `--build-id <job path> --build-number <n>` in place of
 `--run-id`. A build with several runs, from parallel stages, is an error that
 lists them.
 
-`screenshot` and `graph` start whatever is not running yet. `screenshot` picks
-the first dashboard whose title contains `--dashboard`, then the first panel
-whose title contains `--panel`, both in any case and panels inside collapsed
-rows included. It lists the other matching panels on stderr. The time range is
-the run's, from its start to its end, unless `--from` or `--to` is given.
-`--var` sets a dashboard variable. `graph` draws a PromQL expression as a time
-series. The PNG goes to `-o`, or to a file named after the run and the panel in
-the current directory. The command prints the path, the panel and the range.
+`screenshot` and `graph` start whatever is not running yet. Two commands on
+the same run take turns while they start it. `screenshot` picks the dashboard
+titled `--dashboard`, or else the first whose title contains it, then the
+first panel in the dashboard's layout whose title contains `--panel`, both in
+any case and panels inside collapsed rows and tabs included. It lists the
+other matching dashboards and panels on stderr. The time range is the run's,
+from its start to its end, unless `--from` or `--to` is given. `--var` sets a
+dashboard variable. `graph` draws a PromQL expression as a time series. The
+PNG goes to `-o`, or to a file in the current directory named after the run,
+the panel and a hash of the request, so another range, size or variable
+writes another file. The command prints the absolute path, the panel and the
+range.
 
 The containers stop after one hour, at the next `argus prometheus start`.
 `argus grafana stop` removes only Grafana and keeps Prometheus. The first
