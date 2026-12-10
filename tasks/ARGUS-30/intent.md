@@ -89,8 +89,10 @@ job to a test by its path only:
   resolve under the new path, and views, release plans and release dashboards
   show the moved history.
 - When the job is renamed to a new path, its Jenkins job moves with it and
-  keeps its builds. When it is merged into another existing job, Jenkins is
-  left as it is.
+  keeps its builds. When it is merged into another existing job, its Jenkins
+  job is deleted, so the Jenkins scan does not bring the empty job back.
+- The same move is available from the command line, for a job addressed by
+  its path.
 
 ## Out of scope
 
@@ -98,6 +100,6 @@ job to a test by its path only:
   messages. They keep pointing at the old path.
 - The admin edit of a test in the release manager. It keeps its current
   behaviour, and a follow-up issue covers routing it through the move.
-- Merging build histories in Jenkins. Two existing Jenkins jobs stay two
-  jobs.
+- Merging build histories in Jenkins. The builds of a merged job are not
+  copied into the target job in Jenkins.
 - Moving a whole group of jobs at once.
