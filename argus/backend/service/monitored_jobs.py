@@ -22,7 +22,8 @@ LOGGER = logging.getLogger(__name__)
 MAX_SUMMARY_BUILD_IDS = 100
 MAX_SUMMARY_RUNS = 20
 RUN_COLUMNS = ("build_id", "start_time", "id", "build_number", "status", "investigation_status", "end_time")
-QUEUED_STATUSES = frozenset({TestStatus.FAILED.value, TestStatus.TEST_ERROR.value, TestStatus.ERROR.value})
+QUEUED_STATUSES = frozenset({TestStatus.FAILED.value, TestStatus.TEST_ERROR.value, TestStatus.ERROR.value,
+                             TestStatus.ABORTED.value})
 QUEUE_TTL_SECONDS = 7 * 24 * 3600
 QUEUE_KEEP = timedelta(seconds=QUEUE_TTL_SECONDS)
 QUEUE_DEFAULT_WINDOW = timedelta(hours=1)
@@ -240,7 +241,7 @@ class MonitoredJobsService:
             day += timedelta(days=1)
         return {
             "items": [self._queue_item(row) for row in rows],
-            "cursor": rows[-1].queued_at if rows else lower,
+            "cursor": rows[-1].queued_at if len(rows) == limit else max(lower, upper, key=datetime_from_uuid1),
         }
 
     @staticmethod

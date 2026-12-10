@@ -7,7 +7,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from cassandra.cluster import NoHostAvailable
-from cassandra.util import min_uuid_from_time
+from cassandra.util import datetime_from_uuid1, min_uuid_from_time
 
 from argus.backend.error_handlers import DataValidationError
 from argus.backend.models.monitored import ArgusInvestigationQueue
@@ -108,7 +108,24 @@ async def test_a_read_after_the_cursor_returns_only_newer_runs(client_service, o
 
     ids = [str(item["run_id"]) for item in after["items"]]
     assert second in ids and first not in ids
-    assert after["cursor"] == after["items"][-1]["cursor"]
+    assert datetime_from_uuid1(after["cursor"]) >= datetime_from_uuid1(after["items"][-1]["cursor"])
+
+
+async def test_a_full_page_ends_on_its_last_item_and_a_short_one_on_the_window(client_service, own_test):
+    service = MonitoredJobsService()
+    await service.set_state(g.user, own_test.id, True)
+    await finalize(client_service, own_test, "failed", build_number=1)
+    await finalize(client_service, own_test, "aborted", build_number=2)
+    since = time.time() - 60
+
+    full = await service.queue_items(after=None, since=since, limit=1)
+    short = await service.queue_items(after=str(full["cursor"]), since=None, limit=500)
+
+    assert full["cursor"] == full["items"][-1]["cursor"]
+    assert "aborted" in {item["status"] for item in short["items"]}
+    empty = await service.queue_items(after=str(short["cursor"]), since=None, limit=500)
+    assert empty["items"] == []
+    assert datetime_from_uuid1(empty["cursor"]) >= datetime_from_uuid1(short["cursor"])
 
 
 async def test_finalize_survives_a_database_failure_in_the_queue(client_service, own_test):
