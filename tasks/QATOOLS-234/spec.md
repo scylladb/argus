@@ -14,6 +14,12 @@ test added to a group later is picked up. Two more read routes under
 returns the same job item, built on read from the current test, group and
 release.
 
+When a run of a monitored, enabled test is finalized with a failed status,
+Argus writes it to a queue table. Zeus reads the queue after its cursor
+every few seconds with `GET /api/v1/jobs/queue`, so it learns of the failure
+from Argus and not from the end of the Jenkins build. Queue rows expire
+after seven days.
+
 ## Constraints
 
 - Release ids are never accepted. A release can reach the list only through
@@ -22,6 +28,10 @@ release.
   releases, so a copied group or release would go stale.
 - The lists stay small, in the hundreds. Each read loads both tables in
   full, plus the tests of the monitored groups.
+- A queue read costs one partition per day it spans, at most eight. Zeus
+  reads it every few seconds, so no read touches the run tables.
+- Queueing a run never fails its finalize call. SCT finalizes once and does
+  not retry.
 
 ## Design
 
@@ -95,6 +105,33 @@ test switches it off. Deleting a test, a group or a release in the release
 manager deletes its rows. Moving the tests of a deleted group into another
 group clears their exclusions, since they were left out of the old group.
 
+Queueing a failed run:
+
+```mermaid
+sequenceDiagram
+    participant SCT
+    participant C as Client API
+    participant S as MonitoredJobsService
+    participant DB as ScyllaDB
+    participant Z as Zeus
+    SCT->>C: set status failed, then finalize
+    C->>DB: save the run
+    C->>S: queue_run(run)
+    S->>DB: test, test row, group row
+    alt failed, test_error or error, and monitored and enabled
+        S->>DB: queue row in today's partition, 7 day TTL
+    end
+    Z->>C: GET /api/v1/jobs/queue?after=<cursor>
+    C->>S: queue_items
+    S->>DB: day partitions from the cursor's day to today, queued_at > cursor
+    S-->>Z: {items, cursor}
+```
+
+The queue holds the runs whose final status is `failed`, `test_error` or
+`error`, written once, at finalize. SCT sets the status and then finalizes,
+after it uploaded the cluster logs. A run finalized twice is queued twice;
+Zeus keys a run by its id and investigates it once.
+
 The Admin Panel section `/admin/autoinvestigation` lists the monitored and
 the excluded tests. They are grouped by release, then group, paginated on
 the server, and built from flexbox components, not a table. A monitored
@@ -113,6 +150,11 @@ whether it comes from the group.
 | Neither is available | `jenkins_url` is `null` |
 | A build id in a lookup matches no test | It is listed in `missing`. The by-build route raises `APIException` |
 | More than 100 build ids | `DataValidationError` |
+| Finalize of a run that passed, or of a test that is not monitored or not enabled | Nothing is queued |
+| The queue write fails | Logged; the finalize answers as before |
+| A queue read gives no `after` and no `since` | The last hour |
+| `after` or `since` older than seven days | Read from seven days ago |
+| `after` is not a time UUID, or `limit` is outside 1..500 | `DataValidationError` |
 | A non-admin calls an admin route | 403, as every admin route does |
 
 ## Contracts
@@ -136,6 +178,20 @@ CREATE TABLE argus_monitored_group_v1 (
     added_at timestamp,
     source text
 );
+
+CREATE TABLE argus_investigation_queue_v1 (
+    day text,             -- UTC date of queued_at, YYYY-MM-DD
+    queued_at timeuuid,
+    run_id uuid,
+    run_type text,        -- the plugin name
+    test_id uuid,
+    build_id text,
+    build_url text,       -- the run's build_job_url
+    build_number int,
+    status text,
+    end_time timestamp,
+    PRIMARY KEY (day, queued_at)
+) WITH CLUSTERING ORDER BY (queued_at ASC);   -- rows written with a 7 day TTL
 ```
 
 The job item. Every route below returns it:
@@ -190,6 +246,19 @@ POST /api/v1/jobs/monitor/{test_id}  {"monitored": true}
 
 `url` in a run is the absolute `/test/{build_id}/{build_number}` page.
 
+```
+GET  /api/v1/jobs/queue?after=<timeuuid>&since=<epoch seconds>&limit=200
+  → {"items": [{"cursor": "<timeuuid>", "queued_at": "…", "run_id": "…",
+                "run_type": "scylla-cluster-tests", "test_id": "…",
+                "build_id": "scylla-master/longevity/…",
+                "build_url": "https://jenkins.scylladb.com/job/…/42/",
+                "build_number": 42, "status": "failed", "end_time": "…"}],
+     "cursor": "<timeuuid>"}   # the last item's, or the given after
+```
+
+`after` wins over `since`. Items come in `queued_at` order, oldest first.
+Fewer items than `limit` means the reader caught up.
+
 Admin routes, under `/admin/api/v1/monitored`, with the Admin role:
 
 ```
@@ -221,7 +290,12 @@ class MonitoredJobsService:
     async def monitored_items(self) -> list[dict]: ...
     async def by_build(self, build_id: str) -> dict: ...
     async def summary(self, build_ids: list[str], runs: int) -> dict: ...
+    async def queue_run(self, run: PluginModelBase) -> bool: ...   # True: queued
+    async def queue_items(self, after: UUID | None, since: datetime | None,
+                          limit: int) -> dict: ...
 ```
+
+`ClientService.finish_run` calls `queue_run` after it saved the run.
 
 `ReleaseManagerService` calls `forget_tests` and `forget_groups` from its
 delete paths.
@@ -234,12 +308,14 @@ delete paths.
 | A monitored group picks up a test nobody meant to monitor | The test shows in the list and on its runs header; any user excludes it there |
 | Any user can switch a test on, and Zeus spends work on it | The admin list shows who added each test and when |
 | The release grid shows only groups with stats | The search and plan pickers cover the rest |
+| A run that never finalizes, or a build that fails before its run exists, is not queued | Zeus polls Jenkins for these only while Argus is down; the gap is accepted |
+| Zeus stays away longer than seven days | It reads from seven days ago and misses older runs |
 
 ## Deferred work
 
-- Zeus reads `/api/v1/jobs/monitored` in place of `config/monitored_jobs.json`.
-  That change lives in the Zeus repository. The item keeps `jenkins_url`
-  for it.
+- Zeus reads the queue, and polls Jenkins for the monitored jobs only while
+  Argus is down. That change lives in the Zeus repository. The item keeps
+  `jenkins_url` for the fallback.
 
 ## Decisions
 
@@ -258,3 +334,12 @@ delete paths.
 - The dark theme gives `.shadow-sm` a small shadow of its own. It gave every
   shadow size the same large one, which made the group panels heavy, and
   the change reaches every `shadow-sm` element in the dark theme. (build)
+- Argus queues the failed runs of monitored tests and Zeus pulls them,
+  instead of Zeus polling Jenkins for them. Zeus starts as soon as the run
+  is final, and Jenkins sees no extra load. (review)
+- A run is queued at finalize, when its status is final and its cluster
+  logs are uploaded. Queueing on the first log upload would also queue the
+  runs that pass. (review)
+- The queue is partitioned by day and expires after seven days, so a read
+  after a cursor costs a few partitions and the table needs no
+  cleanup. (review)

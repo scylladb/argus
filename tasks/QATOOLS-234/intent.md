@@ -12,6 +12,12 @@ Adding many jobs at once is manual work. A release plan or a view already
 names the tests a team cares about, but its tests are copied into the file
 one Jenkins URL at a time.
 
+Zeus finds a failed run by polling Jenkins, and it sees the failure only
+when the Jenkins build ends. Argus learns the result earlier: SCT uploads
+the cluster logs and sets the final status before it destroys the
+resources, and the Jenkins post stages run after that. Polling Jenkins in
+detail has also overloaded the Jenkins controller before.
+
 ## Who it affects
 
 Zeus users and the QA engineers who decide which jobs Zeus investigates.
@@ -33,6 +39,14 @@ From the issue body:
 > Release level must be skipped for now.
 > Release level must not be used because it would also trigger monitoring of
 > releng jobs, which should not happen.
+
+From the review of scylladb/argus#1237:
+
+> Argus collects run id's for investigation and Zeus pulls them.
+> Messing with jenkins list in that detail once killed jenkins. Also we could
+> poll Argus each second and not wait for jenkins to finish all the steps
+> (e.g. after we have logs, we can start investigation) - this is a time gap
+> we wanted to fix also with this effort.
 
 The Zeus loader, `src/config.py`:
 
@@ -74,6 +88,9 @@ Argus resolves a build to a run only with a build number,
   Argus URL, the Jenkins URL and the job metadata.
 - Zeus can look up a job by its build id without a build number, and can get
   a summary of several jobs in one request.
+- Zeus learns of a failed run of a monitored test from Argus, as soon as
+  Argus has its final status, without waiting for the Jenkins build to end
+  and without polling Jenkins for it.
 - No control enables a whole release.
 
 ## Out of scope
