@@ -4,7 +4,8 @@ import jenkins
 import pytest
 
 from argus.backend.error_handlers import DataValidationError
-from argus.backend.service.jenkins_service import JenkinsService
+from argus.backend.service.jenkins_service import JenkinsService, JenkinsServiceError
+from argus.backend.tests.jenkins_service.fake_jenkins import FakeJenkinsTree, job_url
 
 
 CONFIG_WITH_CHOICES = """<?xml version='1.1' encoding='UTF-8'?>
@@ -382,3 +383,79 @@ async def test_retrieve_job_parameters_rebuild_adds_parameters_the_build_did_not
     assert by_name["extra_environment_variables"]["value"] == "SCT_FORCE_RUN_IOTUNE=true"
     assert by_name["extra_environment_variables"]["_class"] == "hudson.model.TextParameterDefinition"
     assert by_name["region"]["value"] == "eu-west-1"
+
+
+async def test_move_job_inside_its_folder_renames_it():
+    fake = FakeJenkinsTree({"rel", "rel/grp", "rel/grp/old"})
+
+    info = await _service_with(fake).move_job("rel/grp/old", "rel/grp/new")
+
+    assert fake.calls == [("rename", "rel/grp/old", "rel/grp/new")]
+    assert info["url"] == job_url("rel/grp/new")
+    assert "rel/grp/old" not in fake.items
+
+
+async def test_move_job_to_another_folder_relocates_it():
+    fake = FakeJenkinsTree({"rel", "rel/grp", "rel/other", "rel/grp/job"})
+
+    info = await _service_with(fake).move_job("rel/grp/job", "rel/other/job")
+
+    assert fake.calls == [("relocate", "rel/grp/job", "/rel/other")]
+    assert info["url"] == job_url("rel/other/job")
+
+
+async def test_move_job_to_another_folder_and_name_relocates_then_renames():
+    fake = FakeJenkinsTree({"rel", "rel/grp", "rel/other", "rel/grp/job"})
+
+    await _service_with(fake).move_job("rel/grp/job", "rel/other/renamed")
+
+    assert fake.calls == [("relocate", "rel/grp/job", "/rel/other"), ("rename", "rel/other/job", "rel/other/renamed")]
+    assert fake.items == {"rel", "rel/grp", "rel/other", "rel/other/renamed"}
+
+
+async def test_move_job_to_the_root_relocates_to_slash():
+    fake = FakeJenkinsTree({"rel", "rel/job"})
+
+    await _service_with(fake).move_job("rel/job", "job")
+
+    assert fake.calls == [("relocate", "rel/job", "/")]
+    assert "job" in fake.items
+
+
+async def test_move_job_failure_raises_a_service_error():
+    fake = FakeJenkinsTree({"rel", "rel/grp", "rel/grp/old", "rel/grp/new"})
+
+    with pytest.raises(JenkinsServiceError, match="Could not move Jenkins job rel/grp/old"):
+        await _service_with(fake).move_job("rel/grp/old", "rel/grp/new")
+
+
+async def test_job_exists_tells_present_from_missing():
+    service = _service_with(FakeJenkinsTree({"rel", "rel/job"}))
+
+    assert await service.job_exists("rel/job") is True
+    assert await service.job_exists("rel/missing") is False
+
+
+async def test_job_exists_raises_when_jenkins_is_unreachable():
+    service = _service_with(FakeJenkinsTree(error=jenkins.JenkinsException("connection refused")))
+
+    with pytest.raises(JenkinsServiceError):
+        await service.job_exists("rel/job")
+
+
+async def test_delete_job_removes_the_job_and_accepts_one_already_gone():
+    fake = FakeJenkinsTree({"rel", "rel/job"})
+    service = _service_with(fake)
+
+    await service.delete_job("rel/job")
+    await service.delete_job("rel/job")
+
+    assert fake.calls == [("delete", "rel/job"), ("delete", "rel/job")]
+    assert fake.items == {"rel"}
+
+
+async def test_delete_job_failure_raises_a_service_error():
+    service = _service_with(FakeJenkinsTree({"rel/job"}, error=jenkins.JenkinsException("permission denied")))
+
+    with pytest.raises(JenkinsServiceError, match="Could not delete Jenkins job rel/job"):
+        await service.delete_job("rel/job")

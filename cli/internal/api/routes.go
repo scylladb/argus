@@ -27,6 +27,8 @@ const (
 	TestRunGet          = "/api/v1/run/%s/%s"               // GET  – single run (run_type, run_id)
 	TestRunActivity     = "/api/v1/run/%s/activity"         // GET  – activity log (run_id)
 	TestRunFetchResults = "/api/v1/run/%s/%s/fetch_results" // GET  – result tables (test_id, run_id; optional includeHidden query param)
+	TestMovePreview     = "/api/v1/test/%s/move/preview"    // POST – what moving a test changes (test_id or build_id)
+	TestMove            = "/api/v1/test/%s/move"            // POST – move a test and its history (test_id or build_id)
 
 	// Comment routes
 	TestRunComments      = "/api/v1/run/%s/comments"                  // GET  – list comments for a run (run_id)

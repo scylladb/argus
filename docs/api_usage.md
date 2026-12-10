@@ -896,6 +896,91 @@ views.
 {"status": "ok", "response": {"deleted": "a7b1c2d3-0000-4000-8000-000000000412"}}
 ```
 
+## Job move API
+
+On a user editable release, any logged-in user moves a job and its history
+to another build id. Both the source release and the target release must be
+user editable. `{test}` in the paths below is the test id of the job or its
+build id. The body names the target in one of two ways:
+
+```json
+{"targetTestId": "0f8f2f4e-5f7e-4d2a-9d64-2b9c2b1d6a10"}
+```
+
+```json
+{"buildId": "scylla-master/longevity/longevity-100gb-4h-renamed"}
+```
+
+- A target test, or a build id that a test already holds, makes a **merge**.
+  The runs of the job, with their comments, events, issue links, pytest
+  results, generic results, graph views, view and plan entries and planner
+  comment, move to the target test, and the job is deleted. Its Jenkins job
+  is deleted too, with its builds, so links from the moved runs to those
+  builds stop working. The target Jenkins job is left as it is.
+- A build id that no test holds makes a **rename**. The test keeps its id,
+  release and group, and takes the new build id. Its Jenkins job is renamed
+  in its folder, or relocated to another folder, keeping its builds. When
+  Jenkins already holds the job at the new path, or holds neither, only
+  Argus changes.
+
+```http
+POST /api/v1/test/{test}/move/preview
+```
+
+Answers what a move would change, and writes nothing:
+
+```json
+{
+  "status": "ok",
+  "response": {
+    "mode": "merge",
+    "source": {"id": "a7b1c2d3-0000-4000-8000-000000000412", "build_id": "scylla-master/longevity/old",
+               "name": "old", "release": "scylla-master", "group": "longevity",
+               "plugin_name": "scylla-cluster-tests"},
+    "target": {"id": "0f8f2f4e-5f7e-4d2a-9d64-2b9c2b1d6a10", "build_id": "scylla-master/longevity/new",
+               "name": "new", "release": "scylla-master", "group": "longevity",
+               "plugin_name": "scylla-cluster-tests"},
+    "runs": [{"id": "5b0c8a52-6a0d-4f0e-9a43-2f6d1c3b9e11", "plugin_name": "scylla-cluster-tests",
+              "build_number": 12, "start_time": "2026-12-01T10:00:00Z"}],
+    "references": [{"table": "cost rollups", "count": 1, "names": []},
+                   {"table": "views", "count": 1, "names": ["Longevity overview"]}],
+    "build_number_collisions": [12],
+    "jenkins": {"action": "delete", "source": "scylla-master/longevity/old", "target": null,
+                "note": null},
+    "warnings": ["Deleting the Jenkins job scylla-master/longevity/old deletes its builds ..."],
+    "blockers": []
+  }
+}
+```
+
+`jenkins.action` is one of `rename`, `relocate`, `delete`, `already-moved`,
+`skip-missing` and `none`. A non-empty `blockers` list means the move is
+refused: a release that is not user editable, the job itself as the target,
+a target job without a build id,
+jobs of two different plugins, a missing Jenkins folder, Jenkins jobs at
+both paths, or Jenkins out of reach.
+
+```http
+POST /api/v1/test/{test}/move
+```
+
+Runs the move. A move with blockers answers the error envelope with the
+blockers in the message and changes nothing. Running a move again with the
+same target finishes a move that stopped halfway, including a merge whose
+Jenkins delete failed.
+
+```json
+{"status": "ok", "response": {"mode": "merge", "test_id": "0f8f2f4e-5f7e-4d2a-9d64-2b9c2b1d6a10",
+                              "build_id": "scylla-master/longevity/new", "runs_moved": 1}}
+```
+
+The command line tool runs the same move, previewing it first:
+
+```bash
+argus test move --build-id scylla-master/longevity/old --to scylla-master/longevity/new --dry-run
+argus test move --build-id scylla-master/longevity/old --to scylla-master/longevity/new --yes
+```
+
 ## Email reporting API
 
 ```http
