@@ -111,6 +111,16 @@ async def get_all_views(user_id: Annotated[UUID | None, NoneIfEmpty, Query(alias
     })
 
 
+@router.get("/entity_names", name="api.view_api.get_view_entity_names")
+async def get_view_entity_names(user: User = Depends(api_current_user)):
+    service = UserViewService()
+    views = await service.get_all_views()
+    return APIResponse({
+        "status": "ok",
+        "response": await service.get_view_entity_names(views)
+    })
+
+
 @router.post("/update", name="api.view_api.update_view")
 async def update_view(payload: UpdateViewRequest, user: User = Depends(api_current_user)):
     service = UserViewService()
