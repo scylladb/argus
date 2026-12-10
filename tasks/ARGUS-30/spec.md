@@ -100,7 +100,8 @@ What each kind changes:
 | Cost rollup | relocated from the run | relocated from the run |
 | Issue links, run comments, events, pytest results (both tables) | `test_id`, `group_id`, `release_id` of the target | unchanged |
 | Result tables, best results, graph views | re-keyed to the target test id | unchanged |
-| Views, release plans | source test id replaced by the target's, no duplicates; plan assignee and option keys follow | unchanged |
+| Views | source test id replaced by the target's, no duplicates | unchanged |
+| Release plans of the source release | same release: source test id replaced by the target's, no duplicates, assignee and option keys follow; another release: source test id dropped | unchanged |
 | Planner comments | moved to the target release, group and test | unchanged |
 | Distinct versions and images | target release re-indexed when the release changes | unchanged |
 | Release snapshots and summaries | invalidated, source and target release | invalidated, the release |
@@ -117,6 +118,9 @@ Rules:
   the same name, the target metadata row is kept and the data rows of both
   are kept under the target.
 - **Planner comment collisions.** The target comment is kept.
+- **Release plans across releases.** A plan belongs to one release, so a
+  merge into another release drops the source test from the plans of the
+  source release. The preview names those plans.
 - **Jenkins, rename.** The same parent folder means a rename; another folder
   means a relocation. A missing source job skips the Jenkins step, and the
   preview says so. A missing target folder is a blocker.
@@ -132,7 +136,7 @@ Blockers, checked by the preview and again by the move:
 | The target is the source | Blocker |
 | Both tests have a plugin and the plugins differ | Blocker |
 | Rename: the parent folder of the new path is missing in Jenkins | Blocker |
-| The build id is empty or ends with `/` | Validation error, HTTP 400 |
+| The build id is empty or ends with `/` | Validation error, the error envelope |
 
 Failures during the move:
 
@@ -213,13 +217,15 @@ class MoveResult(BaseModel):
     runs_moved: int
 ```
 
-The move refuses a request whose preview has blockers with HTTP 400 and the
-blockers joined into the message.
+The move refuses a request whose preview has blockers. It answers the
+error envelope of the API (`{"status": "error", "response": {"message": ...}}`,
+HTTP 200), with the blockers joined into the message, and writes nothing.
+The move error is an `APIException`.
 
 ### Module API
 
 ```python
-class TestMoveError(Exception): ...
+class TestMoveError(APIException): ...
 
 class TestMoveService:
     async def preview(self, test_id: UUID, target_test_id: UUID | None, build_id: str | None) -> MovePreview: ...
@@ -262,3 +268,5 @@ class JenkinsService:
   user editable. (spec)
 - On a merge, runs keep their `build_job_url`, since the source Jenkins job
   and its builds still exist. (spec)
+- A cross-release merge drops the source test from the plans of its
+  release, since a plan holds tests of its own release only. (spec)
