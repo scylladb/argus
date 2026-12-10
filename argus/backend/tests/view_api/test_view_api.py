@@ -1,3 +1,4 @@
+from contextlib import contextmanager
 from datetime import UTC, datetime
 import json
 import time
@@ -393,3 +394,92 @@ def test_view_resolve_for_edit_names_the_group_of_a_test(api_client, view_name, 
     assert item["type"] == "test"
     assert item["group"] == (group.pretty_name or group.name)
     assert item["release"] == (release.pretty_name or release.name)
+
+
+@contextmanager
+def _acting_as_another_user(roles):
+    previous_id, previous_roles = g.user.id, list(g.user.roles)
+    g.user.id, g.user.roles = uuid.uuid4(), roles
+    try:
+        yield
+    finally:
+        g.user.id, g.user.roles = previous_id, previous_roles
+
+
+def _set_archived(api_client, view_id, archived):
+    action = "archive" if archived else "unarchive"
+    return api_client.post(f"/api/v1/views/{action}", json={"viewId": view_id}).json()
+
+
+def test_a_new_view_is_not_archived(api_client, view_name):
+    view_id = _create_view(api_client, view_name)["response"]["id"]
+
+    fetched = api_client.get(f"/api/v1/views/get?viewId={view_id}").json()["response"]
+    assert fetched["archived"] is False
+
+
+def test_archive_and_unarchive_a_view(api_client, view_name):
+    view_id = _create_view(api_client, view_name)["response"]["id"]
+
+    archived = _set_archived(api_client, view_id, True)
+    assert archived["status"] == "ok"
+    assert archived["response"]["archived"] is True
+    listing = api_client.get("/api/v1/views/all").json()["response"]
+    assert next(v for v in listing if v["id"] == view_id)["archived"] is True
+
+    unarchived = _set_archived(api_client, view_id, False)
+    assert unarchived["response"]["archived"] is False
+    fetched = api_client.get(f"/api/v1/views/get?viewId={view_id}").json()["response"]
+    assert fetched["archived"] is False
+
+
+def test_updating_an_archived_view_keeps_it_archived(api_client, view_name):
+    view_id = _create_view(api_client, view_name)["response"]["id"]
+    _set_archived(api_client, view_id, True)
+
+    update_payload = {
+        "viewId": view_id,
+        "updateData": {
+            "name": view_name,
+            "description": "updated",
+            "display_name": "Updated",
+            "items": [],
+            "widget_settings": '{"widgets": []}',
+        },
+    }
+    assert api_client.post("/api/v1/views/update", json=update_payload).json()["status"] == "ok"
+
+    fetched = api_client.get(f"/api/v1/views/get?viewId={view_id}").json()["response"]
+    assert fetched["archived"] is True
+
+
+def test_archiving_another_users_view_is_refused(api_client, view_name):
+    view_id = _create_view(api_client, view_name)["response"]["id"]
+
+    with _acting_as_another_user(["ROLE_USER"]):
+        res = _set_archived(api_client, view_id, True)
+
+    assert res["status"] == "error"
+    assert res["response"]["exception"] == "UserViewException"
+    fetched = api_client.get(f"/api/v1/views/get?viewId={view_id}").json()["response"]
+    assert fetched["archived"] is False
+
+
+def test_an_admin_archives_another_users_view(api_client, view_name):
+    view_id = _create_view(api_client, view_name)["response"]["id"]
+
+    with _acting_as_another_user(["ROLE_USER", "ROLE_ADMIN"]):
+        res = _set_archived(api_client, view_id, True)
+
+    assert res["status"] == "ok"
+    assert res["response"]["archived"] is True
+
+
+def test_archiving_an_unknown_view_errors(api_client):
+    missing_id = uuid.uuid4()
+
+    res = _set_archived(api_client, str(missing_id), True)
+
+    assert res["status"] == "error"
+    assert res["response"]["exception"] == "UserViewException"
+    assert str(missing_id) in res["response"]["message"]

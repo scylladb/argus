@@ -26,7 +26,12 @@
 
 <div class="d-flex align-items-center rounded bg-white p-2 border shadow-sm mb-2">
     <div>
-        <div class="fw-bold">{view.display_name || view.name}</div>
+        <div class="fw-bold">
+            {view.display_name || view.name}
+            {#if view.archived}
+                <span class="badge text-bg-secondary">Archived</span>
+            {/if}
+        </div>
         <div>Contains {view.tests.length} tests.</div>
         <div class="text-muted">
             {view.description || "No description provided."}

@@ -98,10 +98,14 @@ class UserViewService:
     async def test_lookup(self, query: str) -> tuple[list[dict], int]:
         return await TestLookup.test_lookup(query)
 
-    async def update_view(self, view_id: UUID, update_data: ViewUpdateRequest, user: User) -> bool:
-        view: ArgusUserView = await ArgusUserView.get(id=view_id)
+    @staticmethod
+    def _check_can_modify(view: ArgusUserView, user: User) -> None:
         if view.user_id != user.id and not user.is_admin():
             raise UserViewException("Unable to modify other users' views")
+
+    async def update_view(self, view_id: UUID, update_data: ViewUpdateRequest, user: User) -> bool:
+        view: ArgusUserView = await ArgusUserView.get(id=view_id)
+        self._check_can_modify(view, user)
         items = update_data["items"]
         view.name = update_data["name"]
         view.description = update_data["description"]
@@ -127,10 +131,19 @@ class UserViewService:
         await view.save()
         return True
 
+    async def set_archived(self, view_id: UUID, archived: bool, user: User) -> ArgusUserView:
+        try:
+            view: ArgusUserView = await ArgusUserView.get(id=view_id)
+        except DocumentNotFound as exc:
+            raise UserViewException(f"View {view_id} does not exist") from exc
+        self._check_can_modify(view, user)
+        view.archived = archived
+        await view.save()
+        return view
+
     async def delete_view(self, view_id: UUID, user: User) -> bool:
         view = await ArgusUserView.get(id=view_id)
-        if view.user_id != user.id and not user.is_admin():
-            raise UserViewException("Unable to modify other users' views")
+        self._check_can_modify(view, user)
         await view.delete()
 
         return True

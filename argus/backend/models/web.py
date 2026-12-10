@@ -235,6 +235,7 @@ class ArgusUserView(Document):
     created: datetime = Field(default_factory=datetime.utcnow)
     last_updated: datetime = Field(default_factory=datetime.utcnow)
     widget_settings: Optional[str] = None
+    archived: bool = False
 
     class Settings:
         name = "argus_user_view"

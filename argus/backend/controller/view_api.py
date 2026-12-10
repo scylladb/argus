@@ -58,7 +58,7 @@ class UpdateViewRequest(BaseModel):
     updateData: ViewUpdateRequest
 
 
-class DeleteViewRequest(BaseModel):
+class ViewIdRequest(BaseModel):
     viewId: UUID
 
 
@@ -122,12 +122,30 @@ async def update_view(payload: UpdateViewRequest, user: User = Depends(api_curre
 
 
 @router.post("/delete", name="api.view_api.delete_view")
-async def delete_view(payload: DeleteViewRequest, user: User = Depends(api_current_user)):
+async def delete_view(payload: ViewIdRequest, user: User = Depends(api_current_user)):
     service = UserViewService()
     res = await service.delete_view(payload.viewId, user=user)
     return APIResponse({
         "status": "ok",
         "response": res
+    })
+
+
+@router.post("/archive", name="api.view_api.archive_view")
+async def archive_view(payload: ViewIdRequest, user: User = Depends(api_current_user)):
+    view = await UserViewService().set_archived(payload.viewId, archived=True, user=user)
+    return APIResponse({
+        "status": "ok",
+        "response": view
+    })
+
+
+@router.post("/unarchive", name="api.view_api.unarchive_view")
+async def unarchive_view(payload: ViewIdRequest, user: User = Depends(api_current_user)):
+    view = await UserViewService().set_archived(payload.viewId, archived=False, user=user)
+    return APIResponse({
+        "status": "ok",
+        "response": view
     })
 
 
