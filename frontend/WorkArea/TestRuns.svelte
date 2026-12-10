@@ -17,6 +17,7 @@
     import Fa from "svelte-fa";
     import { Collapse } from "bootstrap";
     import JobConfigureModal from "./JobConfigureModal.svelte";
+    import MonitorToggle from "./MonitorToggle.svelte";
     import { applicationCurrentUser } from "../argus";
     import ResultsGraphs from "../TestRun/ResultsGraphs.svelte";
     import { faCopy } from "@fortawesome/free-regular-svg-icons";
@@ -399,6 +400,7 @@
                         <div class="mx-2" class:ms-auto={smallScreen}>#{runs[0].build_number}</div>
                     {/if}
                     <div class="btn-group">
+                        <MonitorToggle testId={testInfo.test.id} />
                         {#if applicationCurrentUser.roles.some( (v) => ["ROLE_ADMIN", "ROLE_MANAGER"].includes(v), ) || testInfo.release.name.includes("staging")}
                             <button
                                 class="btn"

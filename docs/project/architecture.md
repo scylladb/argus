@@ -225,6 +225,7 @@ rules follow.
 | Amazon S3 | Run artifacts. |
 | Anthropic | Event summaries. |
 | Cloudflare Access | Protects the deployed instance. The CLI authenticates through it. |
+| Zeus | Reads the failed runs of the monitored tests from `/api/v1/jobs/queue`, which Argus fills when a run is finalized, and investigates them. Reads the monitored tests from `/api/v1/jobs/monitored` to poll Jenkins while Argus is down. |
 | Prometheus | Scrapes application metrics. No automatic trigger opens an issue from a metric. A person reads the dashboard and files the issue. |
 
 ## Configuration

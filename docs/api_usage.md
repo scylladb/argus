@@ -790,6 +790,111 @@ A query without a word returns a `DataValidationError`. While the index is
 being built, the call returns the error "The event search index is still
 being built".
 
+## Monitored jobs API
+
+[`monitored_jobs.md`](monitored_jobs.md) describes the list. Every route
+needs an API token.
+
+```http
+GET /api/v1/jobs/monitored
+```
+
+Returns `{"items": [job, ...]}`: every monitored test that is enabled,
+sorted by release, group and test name. A monitored group gives its tests as
+they are when the list is read, without the excluded ones.
+
+```http
+GET /api/v1/jobs/queue?after=<cursor>&since=<epoch seconds>&limit=200
+```
+
+Returns `{"items": [run, ...], "cursor": "..."}`: the runs queued for
+investigation after `after`, or since `since` when there is no cursor, or in
+the last hour when there is neither. A run is queued when it is finalized
+with the status `failed`, `test_error`, `error` or `aborted` and its test is monitored
+and enabled. Items come oldest first, and the newest 30 seconds are left
+for the next read. The queue keeps seven days, so an older `after` or
+`since` reads from seven days ago. `limit` goes from 1 to 500. Pass the
+returned `cursor` as `after` on the next read; fewer items than `limit`
+means the reader caught up, and `cursor` is then the end of the settled
+window, so the next read starts there.
+
+```json
+{"cursor": "<timeuuid>", "queued_at": "...", "run_id": "...", "run_type": "scylla-cluster-tests",
+ "test_id": "...", "build_id": "scylla-master/longevity/longevity-100gb-4h-test",
+ "build_url": "https://jenkins.scylladb.com/job/scylla-master/job/longevity/job/longevity-100gb-4h-test/412/",
+ "build_number": 412, "status": "failed", "end_time": "..."}
+```
+
+```http
+GET /api/v1/jobs/by-build/{build_id}
+```
+
+Returns the job of the test with that build id, monitored or not. An unknown
+build id answers an error.
+
+```http
+POST /api/v1/jobs/summary
+```
+
+```json
+{"build_ids": ["scylla-master/longevity/longevity-100gb-4h-test"], "runs": 5}
+```
+
+Takes at most 100 build ids. `runs`, from 1 to 20, defaults to 5. Returns
+`{"jobs": [...], "missing": [...]}`. Each job carries `last_runs`, the
+newest runs first, and `missing` lists the build ids that match no test.
+
+A job:
+
+```json
+{
+  "test_id": "8f2c...",
+  "build_id": "scylla-master/longevity/longevity-100gb-4h-test",
+  "name": "longevity-100gb-4h-test",
+  "pretty_name": "Longevity 100GB 4h",
+  "plugin_name": "scylla-cluster-tests",
+  "enabled": true,
+  "test_metadata": {},
+  "group": {"id": "...", "name": "longevity", "pretty_name": "Longevity"},
+  "release": {"id": "...", "name": "scylla-master"},
+  "argus_url": "https://argus.scylladb.com/test/8f2c.../runs",
+  "jenkins_url": "https://jenkins.scylladb.com/job/scylla-master/job/longevity/job/longevity-100gb-4h-test/",
+  "monitored": true,
+  "through_group": false,
+  "excluded": false,
+  "added_by": "...",
+  "added_at": "2026-12-03T10:00:00Z",
+  "last_runs": [
+    {"run_id": "...", "build_number": 412, "status": "failed", "investigation_status": "not_investigated",
+     "start_time": "...", "end_time": "...",
+     "url": "https://argus.scylladb.com/test/scylla-master/longevity/longevity-100gb-4h-test/412"}
+  ]
+}
+```
+
+`last_runs` appears only in the summary. `jenkins_url` is the test's build
+URL, or one built from `JENKINS_URL` and the build id when the test has
+none. `through_group` is `true` when the test's group is monitored, and
+`excluded` when the test is left out of it. `added_by` and `added_at` come
+from the test's own entry, else from its group's, else are `null`.
+
+```http
+GET  /api/v1/jobs/monitor/{test_id}
+POST /api/v1/jobs/monitor/{test_id}
+```
+
+Any logged-in user reads or switches one test. The POST body is
+`{"monitored": true}` or `{"monitored": false}`. Both return
+`{"monitored", "through_group", "excluded", "group": {"id", "name", "pretty_name"}}`.
+Switching off a test of a monitored group excludes it.
+
+Admins change the list under `/admin/api/v1/monitored`:
+`GET ?query=&releaseId=&offset=&limit=` returns `{items, total}`,
+`POST /add {test_ids, group_ids, plan_ids, view_ids, source}` returns
+`{tests, groups, already, skipped_disabled}`, and
+`POST /remove {test_ids, group_ids}` returns `{tests, groups}`. The list
+holds the excluded tests too, with `excluded` set.
+
 ## Chat API
 
 [`release_chat.md`](release_chat.md) describes the chat. Every route sits

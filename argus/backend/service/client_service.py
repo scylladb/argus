@@ -31,6 +31,7 @@ from argus.backend.plugins.generic.model import GenericRun
 from argus.backend.plugins.loader import AVAILABLE_PLUGINS
 from argus.backend.events.event_processors import EVENT_PROCESSORS
 from argus.backend.service.cost_rollup_service import CostRollupService
+from argus.backend.service.monitored_jobs import MonitoredJobsService
 from argus.backend.service.results_service import ResultsService, Cell
 from argus.backend.service.run_cost_service import RunCostService
 from argus.backend.util.common import save_in_batches
@@ -157,6 +158,10 @@ class ClientService:
             await CostRollupService().refresh(run)
         except (DriverException, NoHostAvailable):
             LOGGER.exception("Could not recompute the cost of run %s, the run is finalized", run_id)
+        try:
+            await MonitoredJobsService().queue_run(run)
+        except (DriverException, NoHostAvailable):
+            LOGGER.exception("Could not queue run %s for Zeus, the run is finalized", run_id)
 
         return "Finalized"
 
