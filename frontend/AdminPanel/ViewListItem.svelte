@@ -2,6 +2,9 @@
     import { faEdit, faTrash } from "@fortawesome/free-solid-svg-icons";
     import { createEventDispatcher } from "svelte";
     import Fa from "svelte-fa";
+    import { sendMessage } from "../Stores/AlertStore";
+    import { fetchViewForEdit } from "../Views/viewEditing";
+    import type { APIError } from "../TestRun/TestRun.svelte";
 
     let { view } = $props();
     let deleting = $state(false);
@@ -9,16 +12,12 @@
 
     const resolveViewForUpdating = async function () {
         try {
-            const response = await fetch(`/api/v1/views/${view.id}/resolve`);
-
-            const json = await response.json();
-            if (json.status != "ok") {
-                throw json;
-            }
-            console.log(json.response);
-
-            dispatch("viewUpdateRequested", json.response);
+            dispatch("viewUpdateRequested", await fetchViewForEdit(view.id));
         } catch (error) {
+            const message = (error as APIError)?.status === "error"
+                ? `API Error when fetching a view.\nMessage: ${(error as APIError).response.arguments[0]}`
+                : "A backend error occurred during view fetch";
+            sendMessage("error", message, "ViewListItem::resolve");
             console.log(error);
         }
     };

@@ -44,7 +44,7 @@
     import ViewRow from "./ViewRow.svelte";
     import { faPlus } from "@fortawesome/free-solid-svg-icons";
     import ModalWindow from "../Common/ModalWindow.svelte";
-    import ViewsManager from "../AdminPanel/ViewsManager.svelte";
+    import ViewEditor from "../AdminPanel/ViewEditor.svelte";
     import { sendMessage } from "../Stores/AlertStore";
     import type { APIError } from "../TestRun/TestRun.svelte";
 
@@ -90,7 +90,7 @@
         saveUserPref(CURRENT_TAB_KEY, currentTab);
     }
 
-    const onViewCreate = async function(view: View) {
+    const onViewCreate = async function(view: { id: string }) {
         creatingView = false;
         try {
             const response = await fetch("/api/v1/views/all");
@@ -145,7 +145,7 @@
             <div>Creating new View</div>
         {/snippet}
     {#snippet body()}
-        <ViewsManager enableManager={false} createCallback={onViewCreate} />
+        <ViewEditor onSaved={onViewCreate} onCancel={() => creatingView = false} />
     {/snippet}
 </ModalWindow>
 {/if}
