@@ -804,6 +804,27 @@ sorted by release, group and test name. A monitored group gives its tests as
 they are when the list is read, without the excluded ones.
 
 ```http
+GET /api/v1/jobs/queue?after=<cursor>&since=<epoch seconds>&limit=200
+```
+
+Returns `{"items": [run, ...], "cursor": "..."}`: the runs queued for
+investigation after `after`, or since `since` when there is no cursor, or in
+the last hour when there is neither. A run is queued when it is finalized
+with the status `failed`, `test_error` or `error` and its test is monitored
+and enabled. Items come oldest first, and the newest five seconds are left
+for the next read. The queue keeps seven days, so an older `after` or
+`since` reads from seven days ago. `limit` goes from 1 to 500. Pass the
+returned `cursor` as `after` on the next read; fewer items than `limit`
+means the reader caught up.
+
+```json
+{"cursor": "<timeuuid>", "queued_at": "...", "run_id": "...", "run_type": "scylla-cluster-tests",
+ "test_id": "...", "build_id": "scylla-master/longevity/longevity-100gb-4h-test",
+ "build_url": "https://jenkins.scylladb.com/job/scylla-master/job/longevity/job/longevity-100gb-4h-test/412/",
+ "build_number": 412, "status": "failed", "end_time": "..."}
+```
+
+```http
 GET /api/v1/jobs/by-build/{build_id}
 ```
 

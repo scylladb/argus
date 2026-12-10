@@ -64,4 +64,13 @@ it again.
 ## The API for Zeus
 
 [`api_usage.md`](api_usage.md#monitored-jobs-api) lists the routes Zeus
-calls: the list, a lookup by build id, and a summary of several jobs.
+calls: the list, the investigation queue, a lookup by build id, and a
+summary of several jobs.
+
+## The investigation queue
+
+When a run is finalized with the status `failed`, `test_error` or `error`,
+and its test is monitored and enabled, Argus adds the run to the
+investigation queue. Zeus reads the queue every few seconds and starts the
+investigation without waiting for the Jenkins build to end. A run stays in
+the queue for seven days.

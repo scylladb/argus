@@ -140,7 +140,7 @@ Located in `docs/`. Single-topic notes, outside the standards.
   confirmation cards and adjusting them, plan edits, Auto mode, memories and findings, context
   compaction, and setting up the model, MCP servers, the prompt and skills.
 - `monitored_jobs.md` — the tests Zeus investigates: monitored groups and excluded tests, the Admin Panel section,
-  the four ways to add, removing, the toggle on the runs header, and the API Zeus reads.
+  the four ways to add, removing, the toggle on the runs header, the investigation queue, and the API Zeus reads.
 - `argus_status_page.md` — the status page.
 - `pypi-guide.md` — publishing the Python packages.
 - `plans/archive/` — design documents from earlier work, kept as a historical record.
