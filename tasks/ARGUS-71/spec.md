@@ -108,10 +108,12 @@ class UserViewService:
 ```ts
 // frontend/Common/fuzzyRank.ts, shared by the SCT events filter and the views page
 export function fuzzyRank<T>(items: T[], textOf: (item: T) => string, query: string): T[] | null;
+export function hasSearchTerms(query: string): boolean;
 ```
 
 `fuzzyRank` returns `null` when the query has no searchable term, and
-otherwise the matching items with the closest first.
+otherwise the matching items with the closest first. `hasSearchTerms` tells
+the page whether the filter ranks or the sort applies.
 
 ## Risks
 

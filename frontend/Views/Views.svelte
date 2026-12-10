@@ -14,8 +14,6 @@
         widget_settings: string,
     }
 
-    type ViewProp = keyof View;
-
     type UserFavorites = string[];
 
     const loadUserPref = function<T>(key: string): T | null {
@@ -36,16 +34,29 @@
 
     const FAVORITES_KEY = "viewsUserFavorites";
     const CURRENT_TAB_KEY = "viewsCurrentTab";
+    const SORT_KEY = "viewsSort";
 
 </script>
 
 <script lang="ts">
     import Fa from "svelte-fa";
+    import { onDestroy, onMount } from "svelte";
     import ViewRow from "./ViewRow.svelte";
-    import { faPlus } from "@fortawesome/free-solid-svg-icons";
+    import { faArrowDownShortWide, faArrowDownWideShort, faPlus } from "@fortawesome/free-solid-svg-icons";
     import ModalWindow from "../Common/ModalWindow.svelte";
     import ViewsManager from "../AdminPanel/ViewsManager.svelte";
     import { sendMessage } from "../Stores/AlertStore";
+    import { userList } from "../Stores/UserlistSubscriber";
+    import { fuzzyRank, hasSearchTerms } from "../Common/fuzzyRank";
+    import {
+        DEFAULT_VIEW_SORT,
+        sortViews,
+        viewSearchText,
+        type UserCollection,
+        type ViewEntityNames,
+        type ViewSort,
+        type ViewSortKey,
+    } from "./viewSearch";
     import type { APIError } from "../TestRun/TestRun.svelte";
 
 
@@ -67,10 +78,83 @@
     let filterString = $state("");
     let creatingView = $state(false);
     let shouldHighlight: string | null = $state(null);
+    const SORT_OPTIONS: { key: ViewSortKey, label: string }[] = [
+        { key: "name", label: "Name" },
+        { key: "created", label: "Created" },
+        { key: "last_updated", label: "Last updated" },
+        { key: "owner", label: "Owner" },
+    ];
 
-    const filterViews = function(views: View[], filter: (v: View) => boolean) {
-        return views.filter(filter);
+    const loadSort = function(): ViewSort {
+        const stored = loadUserPref<ViewSort>(SORT_KEY);
+        if (!stored || !SORT_OPTIONS.some((option) => option.key === stored.key)) {
+            return { ...DEFAULT_VIEW_SORT };
+        }
+        return { key: stored.key, descending: Boolean(stored.descending) };
     }
+
+    let sort: ViewSort = $state(loadSort());
+    let users: UserCollection = $state({});
+    let entityNames: ViewEntityNames = $state({ releases: {}, groups: {} });
+
+    const unsubscribeUsers = userList.subscribe((value) => {
+        users = value;
+    });
+
+    const isAutomatic = (view: View) => (view.description || "").toLowerCase().includes("automatic view");
+
+    const viewsFor = function(views: View[], predicate: (v: View) => boolean, query: string, sort: ViewSort) {
+        const tabViews = views.filter(predicate);
+        return fuzzyRank(tabViews, (view) => viewSearchText(view, users, entityNames), query)
+            ?? sortViews(tabViews, sort, users);
+    }
+
+    let filtering = $derived(hasSearchTerms(filterString));
+    let automaticViews = $derived(viewsFor(views, isAutomatic, filterString, sort));
+    let userViews = $derived(viewsFor(views, (v) => !isAutomatic(v), filterString, sort));
+    let favoriteViews = $derived(viewsFor(views, (v) => isFavorite(v), filterString, sort));
+
+    const toggleSortDirection = function() {
+        sort.descending = !sort.descending;
+    }
+
+    $effect(() => {
+        saveUserPref(SORT_KEY, { key: sort.key, descending: sort.descending });
+    });
+
+    const fetchEntityNames = async function() {
+        try {
+            const response = await fetch("/api/v1/views/entity_names");
+            const json = await response.json();
+            if (json.status != "ok") {
+                throw json;
+            }
+            entityNames = json.response;
+        } catch (e) {
+            if ((e as APIError)?.status === "error") {
+                sendMessage(
+                    "error",
+                    `API Error when fetching release and group names.\nMessage: ${(e as APIError).response.arguments[0]}`,
+                    "Views::fetchEntityNames"
+                );
+            } else {
+                sendMessage(
+                    "error",
+                    "A backend error occurred during release and group name fetch",
+                    "Views::fetchEntityNames"
+                );
+                console.log(e);
+            }
+        }
+    }
+
+    onMount(() => {
+        fetchEntityNames();
+    });
+
+    onDestroy(() => {
+        unsubscribeUsers();
+    });
 
     const isFavorite = function(view: View): boolean {
         return userFavoriteStore.includes(view.id);
@@ -101,6 +185,7 @@
             }
 
             views = json.response;
+            fetchEntityNames();
             shouldHighlight = view.id;
             setTimeout(() => {
                 shouldHighlight = null;
@@ -123,19 +208,6 @@
             }
         }
     }
-
-    const sortViews = function(views: View[], key: ViewProp) {
-        return [...views].sort((a, b) => {
-            if (a[key] > b[key]) {
-                return 1;
-            } else if (a[key] == b[key]) {
-                return 0;
-            } else {
-                return -1;
-            }
-        });
-    }
-
 
 </script>
 
@@ -161,35 +233,46 @@
             <button class="ms-auto me-2 btn btn-success" onclick={() => creatingView = true}><Fa icon={faPlus}/> New View</button>
         </div>
         <div class="p-2 rounded-bottom bg-light-one">
-            <div class="p-2 rounded bg-white mb-2">
-                <input type="text" class="form-control" placeholder="Filter views..." bind:value={filterString}>
+            <div class="p-2 rounded bg-white mb-2 d-flex flex-wrap align-items-center gap-2">
+                <input type="text" class="form-control flex-fill w-auto" placeholder="Filter views..." aria-label="Filter views" bind:value={filterString}>
+                <div class="d-flex align-items-center gap-2">
+                    <label for="viewsSortKey" class="text-nowrap">Sort by</label>
+                    <select id="viewsSortKey" class="form-select w-auto" disabled={filtering} bind:value={sort.key}>
+                        {#each SORT_OPTIONS as option (option.key)}
+                            <option value={option.key}>{option.label}</option>
+                        {/each}
+                    </select>
+                    <button
+                        class="btn btn-outline-secondary"
+                        disabled={filtering}
+                        title={sort.descending ? "Descending" : "Ascending"}
+                        aria-label={sort.descending ? "Sort descending" : "Sort ascending"}
+                        onclick={toggleSortDirection}
+                    >
+                        <Fa icon={sort.descending ? faArrowDownWideShort : faArrowDownShortWide}/>
+                    </button>
+                    {#if filtering}
+                        <span class="text-muted text-nowrap small">by relevance</span>
+                    {/if}
+                </div>
             </div>
-            <div class:d-none={currentTab != Tab.Automatic}>
-                {#each sortViews(filterViews(views, (v) => (v.description || "").toLowerCase().includes("automatic view")), "display_name") as view}
-                    <ViewRow {shouldHighlight} {view} {toggleFavorite} {isFavorite} {filterString}/>
+            {#snippet viewList(list: View[], emptyText: string)}
+                {#each list as view (view.id)}
+                    <ViewRow {shouldHighlight} {view} {toggleFavorite} {isFavorite}/>
                 {:else}
                     <div class="p-4 text-center text-muted">
-                        No automatic views.
+                        {filtering ? "No views match the filter." : emptyText}
                     </div>
                 {/each}
+            {/snippet}
+            <div class:d-none={currentTab != Tab.Automatic}>
+                {@render viewList(automaticViews, "No automatic views.")}
             </div>
             <div class:d-none={currentTab != Tab.User}>
-                {#each sortViews(filterViews(views, (v) => !(v.description || "").toLowerCase().includes("automatic view")), "display_name") as view}
-                    <ViewRow {shouldHighlight} {view} {toggleFavorite} {isFavorite} {filterString}/>
-                {:else}
-                    <div class="p-4 text-center text-muted">
-                        No user-generated views.
-                    </div>
-                {/each}
+                {@render viewList(userViews, "No user-generated views.")}
             </div>
             <div class:d-none={currentTab != Tab.Favorite}>
-                {#each sortViews(filterViews(views, (v) => isFavorite(v)), "display_name") as view}
-                    <ViewRow {shouldHighlight} {view} {toggleFavorite} {isFavorite} {filterString}/>
-                {:else}
-                    <div class="p-4 text-center text-muted">
-                        No favorite views.
-                    </div>
-                {/each}
+                {@render viewList(favoriteViews, "No favorite views.")}
             </div>
         </div>
     </div>
