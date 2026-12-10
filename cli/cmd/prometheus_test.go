@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -93,7 +94,7 @@ func TestChildPath_RejectsServerNameWithPath(t *testing.T) {
 }
 
 func TestPromRunArgs_RunsAsCallingUserBeforeImage(t *testing.T) {
-	args := promRunArgs("argus-prom-1e72eebe", "/data", "/data/prometheus.yml", 1000, 1001, false)
+	args := promRunArgs("argus-prom-1e72eebe", "argus-mon-1e72eebe", "/data", "/data/prometheus.yml", 1000, 1001, false)
 
 	user := slices.Index(args, "--user")
 	require.NotEqual(t, -1, user, "args=%v", args)
@@ -102,29 +103,37 @@ func TestPromRunArgs_RunsAsCallingUserBeforeImage(t *testing.T) {
 }
 
 func TestPromRunArgs_OmitsUserWhenUIDUnknown(t *testing.T) {
-	args := promRunArgs("argus-prom-1e72eebe", "/data", "/data/prometheus.yml", -1, -1, true)
+	args := promRunArgs("argus-prom-1e72eebe", "argus-mon-1e72eebe", "/data", "/data/prometheus.yml", -1, -1, true)
 
 	assert.NotContains(t, args, "--user")
 	assert.NotContains(t, args, "--userns=keep-id")
 }
 
 func TestPromRunArgs_RelabelsMountsForSELinux(t *testing.T) {
-	args := promRunArgs("argus-prom-1e72eebe", "/data", "/data/prometheus.yml", 1000, 1001, false)
+	args := promRunArgs("argus-prom-1e72eebe", "argus-mon-1e72eebe", "/data", "/data/prometheus.yml", 1000, 1001, false)
 
 	assert.Contains(t, args, "/data:/prometheus:z")
 	assert.Contains(t, args, "/data/prometheus.yml:/etc/prometheus/prometheus.yml:ro,z")
 }
 
 func TestPromRunArgs_PublishesARandomPortOnLoopbackOnly(t *testing.T) {
-	args := promRunArgs("argus-prom-1e72eebe", "/data", "/data/prometheus.yml", 1000, 1001, false)
+	args := promRunArgs("argus-prom-1e72eebe", "argus-mon-1e72eebe", "/data", "/data/prometheus.yml", 1000, 1001, false)
 
 	publish := slices.Index(args, "-p")
 	require.NotEqual(t, -1, publish, "args=%v", args)
 	assert.Equal(t, "127.0.0.1::9090", args[publish+1])
 }
 
+func TestPromRunArgs_JoinsTheRunNetworkAsPrometheus(t *testing.T) {
+	args := promRunArgs("argus-prom-1e72eebe", "argus-mon-1e72eebe", "/data", "/data/prometheus.yml", 1000, 1001, false)
+
+	joined := strings.Join(args, " ")
+	assert.Contains(t, joined, "--network argus-mon-1e72eebe")
+	assert.Contains(t, joined, "--network-alias prometheus")
+}
+
 func TestPromRunArgs_KeepsTheUserIDsOnRootlessPodman(t *testing.T) {
-	args := promRunArgs("argus-prom-1e72eebe", "/data", "/data/prometheus.yml", 1000, 1001, true)
+	args := promRunArgs("argus-prom-1e72eebe", "argus-mon-1e72eebe", "/data", "/data/prometheus.yml", 1000, 1001, true)
 
 	keepID := slices.Index(args, "--userns=keep-id")
 	require.NotEqual(t, -1, keepID, "args=%v", args)
@@ -133,7 +142,7 @@ func TestPromRunArgs_KeepsTheUserIDsOnRootlessPodman(t *testing.T) {
 }
 
 func TestPromRunArgs_OmitsKeepIDWhenNotAsked(t *testing.T) {
-	args := promRunArgs("argus-prom-1e72eebe", "/data", "/data/prometheus.yml", 1000, 1001, false)
+	args := promRunArgs("argus-prom-1e72eebe", "argus-mon-1e72eebe", "/data", "/data/prometheus.yml", 1000, 1001, false)
 
 	assert.NotContains(t, args, "--userns=keep-id")
 }
@@ -413,7 +422,7 @@ func TestClaimRunDir_CreatesTheDir(t *testing.T) {
 	assert.DirExists(t, dir)
 }
 
-// The dir of a start in progress, or a leftover the sweep could not remove.
+// A leftover that could not be removed.
 func TestClaimRunDir_RefusesAnExistingDir(t *testing.T) {
 	dir := makeRunDir(t, t.TempDir(), promTestRunID, false)
 	marker := filepath.Join(dir, "wal", "00000000")
@@ -423,7 +432,7 @@ func TestClaimRunDir_RefusesAnExistingDir(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), dir)
-	assert.Contains(t, err.Error(), "already exists")
+	assert.Contains(t, err.Error(), "could not be removed")
 	assert.FileExists(t, marker)
 }
 

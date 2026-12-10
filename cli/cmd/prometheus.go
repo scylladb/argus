@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/scylladb/argus/cli/internal/api"
@@ -24,6 +25,7 @@ import (
 
 const (
 	promContainerPrefix = "argus-prom-"
+	runNetPrefix        = "argus-mon-"
 	promMaxTTL          = 1 * time.Hour
 	promImage           = "docker.io/prom/prometheus:latest"
 	promReadyTimeout    = 2 * time.Minute
@@ -82,7 +84,7 @@ var promListCmd = &cobra.Command{
 
 		entries := make([]PromContainerEntry, 0, len(names))
 		for _, name := range names {
-			port, _ := getContainerPort(cmd.Context(), engine, name)
+			port, _ := getContainerPort(cmd.Context(), engine, name, "9090/tcp")
 			runID := readRunIDFromDataDir(name)
 			entries = append(entries, PromContainerEntry{
 				Container: name,
@@ -104,174 +106,215 @@ var promStartCmd = &cobra.Command{
 	Short: "Download metrics and start a Prometheus container for a test run",
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		cmd.SilenceUsage = true
-		ctx := cmd.Context()
-		client := APIClientFrom(ctx)
-		log := logging.For(LoggerFrom(ctx), "prometheus-start")
-
-		runID, _ := cmd.Flags().GetString("run-id")
-		root := promDataRoot()
-		dataDir, err := promRunDir(root, runID)
+		runID, err := resolveRunRef(cmd)
 		if err != nil {
 			return err
 		}
-
-		engine, err := containerEngine()
+		port, err := startPrometheus(cmd, runID)
 		if err != nil {
 			return err
 		}
-
-		// Prune stale containers and the data they leave behind
-		pruneOldContainers(ctx, engine)
-		removeOrphanDataDirs(cmd.ErrOrStderr(), root, func() ([]string, error) {
-			return promContainerNames(ctx, engine)
-		})
-
-		// Check if container already exists for this run
-		containerName := promContainerName(runID)
-		if containerExists(ctx, engine, containerName) {
-			port, err := promAwaitReady(ctx, engine, containerName)
-			if err != nil {
-				return fmt.Errorf("%w\nrun `argus prometheus stop --run-id %s` and start again", err, runID)
-			}
-			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Prometheus running at http://localhost:%s\n", port)
-			return nil
-		}
-
-		if err := claimRunDir(dataDir); err != nil {
-			return err
-		}
-		started := false
-		defer func() {
-			if !started {
-				removePromData(cmd.ErrOrStderr(), dataDir)
-			}
-		}()
-
-		// 1. Check cache for previously downloaded archive
-		appCache := CacheFrom(ctx)
-		cacheKey := cache.PrometheusLogKey(runID)
-		archivePath := cachedArchivePath(appCache, cacheKey)
-		downloaded := archivePath == ""
-
-		if downloaded {
-			// 2. List logs and find the monitor-set archive
-			log.Debug().Str("run_id", runID).Msg("listing logs to find monitor-set archive")
-			monitorLog, err := findMonitorSetLog(ctx, client, runID)
-			if err != nil {
-				return fmt.Errorf("finding monitor-set log: %w", err)
-			}
-			log.Info().Str("log_name", monitorLog).Msg("found monitor-set archive")
-			archivePath, err = childPath(dataDir, monitorLog)
-			if err != nil {
-				return fmt.Errorf("monitor-set log name: %w", err)
-			}
-
-			// 3. Download the archive
-			pluginName, err := ResolveRunType(ctx, client, runID)
-			if err != nil {
-				return fmt.Errorf("resolving run type: %w", err)
-			}
-
-			route := fmt.Sprintf(api.TestRunLogDownload, pluginName, runID, monitorLog)
-			req, err := client.NewRequest(ctx, "GET", route, nil)
-			if err != nil {
-				return fmt.Errorf("building download request: %w", err)
-			}
-
-			resp, err := client.DoStream(req)
-			if err != nil {
-				return fmt.Errorf("downloading log: %w", err)
-			}
-			defer func() { _ = resp.Body.Close() }()
-
-			if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-				return fmt.Errorf("server returned %d: %s", resp.StatusCode, http.StatusText(resp.StatusCode))
-			}
-
-			archiveFile, err := os.Create(archivePath)
-			if err != nil {
-				return fmt.Errorf("creating archive file: %w", err)
-			}
-			if _, err := io.Copy(archiveFile, resp.Body); err != nil {
-				_ = archiveFile.Close()
-				return fmt.Errorf("saving archive: %w", err)
-			}
-			if err := archiveFile.Close(); err != nil {
-				return fmt.Errorf("saving archive: %w", err)
-			}
-		} else {
-			_ = cache.Set(appCache, cacheKey, filepath.Base(archivePath), "", cache.TTLPrometheusLog)
-		}
-
-		// 4. Extract outer archive to temp dir
-		tempDir, err := os.MkdirTemp("", "argus-prom-download-*")
-		if err != nil {
-			return fmt.Errorf("creating temp dir: %w", err)
-		}
-		defer func() { _ = os.RemoveAll(tempDir) }()
-
-		if err := extractTarZstFile(archivePath, tempDir); err != nil {
-			return fmt.Errorf("extracting outer archive: %w", err)
-		}
-
-		// Keep the verified archive in the cache for the next start
-		if downloaded {
-			if err := cacheArchive(appCache, cacheKey, archivePath); err != nil {
-				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: could not cache the monitor-set archive: %v\n", err)
-			}
-		}
-
-		// 5. Find prometheus_data_*.tar.zst in extracted content
-		promArchive, err := findPromDataArchive(tempDir)
-		if err != nil {
-			return err
-		}
-		log.Info().Str("path", promArchive).Msg("found prometheus data archive")
-
-		// 6. Extract TSDB data to the run's data directory
-		if err := extractTarZstFile(promArchive, dataDir); err != nil {
-			return fmt.Errorf("extracting prometheus data: %w", err)
-		}
-
-		// Prometheus snapshots nest TSDB blocks inside a timestamped directory
-		// (e.g. 20260426T074320Z-xxxx/). Prometheus expects blocks directly
-		// under --storage.tsdb.path, so flatten the snapshot wrapper.
-		if err := flattenSnapshotDir(dataDir); err != nil {
-			return fmt.Errorf("flattening snapshot directory: %w", err)
-		}
-
-		// 7. Write minimal prometheus.yml
-		configPath := filepath.Join(dataDir, "prometheus.yml")
-		if err := writePromConfig(configPath, promConfig); err != nil {
-			return err
-		}
-
-		// 8. Start the container
-		runArgs := promRunArgs(containerName, dataDir, configPath, os.Getuid(), os.Getgid(), rootlessPodman(ctx, engine))
-		output, err := exec.CommandContext(ctx, engine, runArgs...).CombinedOutput()
-		if err != nil {
-			return fmt.Errorf("%s run failed: %w\n%s", engine, err, string(output))
-		}
-
-		port, err := promAwaitReady(ctx, engine, containerName)
-		if err != nil {
-			rmCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-			defer cancel()
-			if out, rmErr := exec.CommandContext(rmCtx, engine, "rm", "-f", containerName).CombinedOutput(); rmErr != nil {
-				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: could not remove %s: %v\n%s", containerName, rmErr, out)
-			}
-			return err
-		}
-		started = true
-
-		// Store run ID metadata for list command
-		if err := os.WriteFile(filepath.Join(dataDir, "run_id"), []byte(runID), 0o644); err != nil {
-			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: could not record the run ID: %v\n", err)
-		}
-
 		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Prometheus running at http://localhost:%s\n", port)
 		return nil
 	},
+}
+
+// startPrometheus starts the Prometheus container of runID, unless it runs
+// already, and returns its host port once it is ready.
+func startPrometheus(cmd *cobra.Command, runID string) (string, error) {
+	unlock, err := lockRun(cmd.Context(), cmd.ErrOrStderr(), promDataRoot(), runID)
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
+	return startPrometheusLocked(cmd, runID)
+}
+
+// startPrometheusLocked is startPrometheus for a caller that holds the
+// run's start lock.
+func startPrometheusLocked(cmd *cobra.Command, runID string) (string, error) {
+	ctx := cmd.Context()
+	client := APIClientFrom(ctx)
+	log := logging.For(LoggerFrom(ctx), "prometheus-start")
+
+	root := promDataRoot()
+	dataDir, err := promRunDir(root, runID)
+	if err != nil {
+		return "", err
+	}
+
+	engine, err := containerEngine()
+	if err != nil {
+		return "", err
+	}
+
+	// Prune stale containers and the data they leave behind
+	pruneOldContainers(ctx, engine)
+	removeOrphanDataDirs(cmd.ErrOrStderr(), root, func() ([]string, error) {
+		return promContainerNames(ctx, engine)
+	})
+
+	// Check if container already exists for this run
+	containerName := promContainerName(runID)
+	if containerExists(ctx, engine, containerName) {
+		port, err := promAwaitReady(ctx, engine, containerName)
+		if err != nil {
+			return "", fmt.Errorf("%w\nrun `argus prometheus stop --run-id %s` and start again", err, runID)
+		}
+		return port, nil
+	}
+
+	// Under the lock, a data directory without a container is what a dead
+	// start left behind.
+	if fileExists(dataDir) {
+		removePromData(cmd.ErrOrStderr(), dataDir)
+	}
+	if err := claimRunDir(dataDir); err != nil {
+		return "", err
+	}
+	started := false
+	defer func() {
+		if !started {
+			removePromData(cmd.ErrOrStderr(), dataDir)
+		}
+	}()
+
+	// 1. Check cache for previously downloaded archive
+	appCache := CacheFrom(ctx)
+	cacheKey := cache.PrometheusLogKey(runID)
+	archivePath := cachedArchivePath(appCache, cacheKey)
+	downloaded := archivePath == ""
+
+	if downloaded {
+		// 2. List logs and find the monitor-set archive
+		log.Debug().Str("run_id", runID).Msg("listing logs to find monitor-set archive")
+		monitorLog, err := findMonitorSetLog(ctx, client, runID)
+		if err != nil {
+			return "", fmt.Errorf("finding monitor-set log: %w", err)
+		}
+		log.Info().Str("log_name", monitorLog).Msg("found monitor-set archive")
+		archivePath, err = childPath(dataDir, monitorLog)
+		if err != nil {
+			return "", fmt.Errorf("monitor-set log name: %w", err)
+		}
+
+		// 3. Download the archive
+		pluginName, err := ResolveRunType(ctx, client, runID)
+		if err != nil {
+			return "", fmt.Errorf("resolving run type: %w", err)
+		}
+
+		route := fmt.Sprintf(api.TestRunLogDownload, pluginName, runID, monitorLog)
+		req, err := client.NewRequest(ctx, "GET", route, nil)
+		if err != nil {
+			return "", fmt.Errorf("building download request: %w", err)
+		}
+
+		resp, err := client.DoStream(req)
+		if err != nil {
+			return "", fmt.Errorf("downloading log: %w", err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			return "", fmt.Errorf("server returned %d: %s", resp.StatusCode, http.StatusText(resp.StatusCode))
+		}
+
+		archiveFile, err := os.Create(archivePath)
+		if err != nil {
+			return "", fmt.Errorf("creating archive file: %w", err)
+		}
+		if _, err := io.Copy(archiveFile, resp.Body); err != nil {
+			_ = archiveFile.Close()
+			return "", fmt.Errorf("saving archive: %w", err)
+		}
+		if err := archiveFile.Close(); err != nil {
+			return "", fmt.Errorf("saving archive: %w", err)
+		}
+	} else {
+		_ = cache.Set(appCache, cacheKey, filepath.Base(archivePath), "", cache.TTLPrometheusLog)
+	}
+
+	// 4. Extract outer archive to temp dir
+	tempDir, err := os.MkdirTemp("", "argus-prom-download-*")
+	if err != nil {
+		return "", fmt.Errorf("creating temp dir: %w", err)
+	}
+	defer func() { _ = os.RemoveAll(tempDir) }()
+
+	if err := extractTarZstFile(archivePath, tempDir); err != nil {
+		return "", fmt.Errorf("extracting outer archive: %w", err)
+	}
+
+	// Keep the verified archive in the cache for the next start
+	if downloaded {
+		if err := cacheArchive(appCache, cacheKey, archivePath); err != nil {
+			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: could not cache the monitor-set archive: %v\n", err)
+		}
+	}
+
+	extractRunDashboards(cmd.ErrOrStderr(), tempDir, grafanaDashboardsDir(dataDir))
+
+	// 5. Find prometheus_data_*.tar.zst in extracted content
+	promArchive, err := findPromDataArchive(tempDir)
+	if err != nil {
+		return "", err
+	}
+	log.Info().Str("path", promArchive).Msg("found prometheus data archive")
+
+	// 6. Extract TSDB data to the run's data directory
+	if err := extractTarZstFile(promArchive, dataDir); err != nil {
+		return "", fmt.Errorf("extracting prometheus data: %w", err)
+	}
+
+	// Prometheus snapshots nest TSDB blocks inside a timestamped directory
+	// (e.g. 20260426T074320Z-xxxx/). Prometheus expects blocks directly
+	// under --storage.tsdb.path, so flatten the snapshot wrapper.
+	if err := flattenSnapshotDir(dataDir); err != nil {
+		return "", fmt.Errorf("flattening snapshot directory: %w", err)
+	}
+
+	// 7. Write minimal prometheus.yml
+	configPath := filepath.Join(dataDir, "prometheus.yml")
+	if err := writePromConfig(configPath, promConfig); err != nil {
+		return "", err
+	}
+
+	// 8. Start the container on the run network
+	short := promShort(runID)
+	removeRunStack(ctx, engine, short)
+	network := runNetPrefix + short
+	if out, err := exec.CommandContext(ctx, engine, "network", "create", network).CombinedOutput(); err != nil {
+		return "", fmt.Errorf("%s network create failed: %w\n%s", engine, err, out)
+	}
+	defer func() {
+		if !started {
+			removeRunStack(context.WithoutCancel(ctx), engine, short)
+		}
+	}()
+	runArgs := promRunArgs(containerName, network, dataDir, configPath, os.Getuid(), os.Getgid(), rootlessPodman(ctx, engine))
+	output, err := exec.CommandContext(ctx, engine, runArgs...).CombinedOutput()
+	if err != nil {
+		return "", fmt.Errorf("%s run failed: %w\n%s", engine, err, string(output))
+	}
+
+	port, err := promAwaitReady(ctx, engine, containerName)
+	if err != nil {
+		rmCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
+		if out, rmErr := exec.CommandContext(rmCtx, engine, "rm", "-f", containerName).CombinedOutput(); rmErr != nil {
+			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: could not remove %s: %v\n%s", containerName, rmErr, out)
+		}
+		return "", err
+	}
+	started = true
+
+	// Store run ID metadata for list command
+	if err := os.WriteFile(filepath.Join(dataDir, "run_id"), []byte(runID), 0o644); err != nil {
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: could not record the run ID: %v\n", err)
+	}
+
+	return port, nil
 }
 
 // ---------------------------------------------------------------------------
@@ -291,16 +334,18 @@ var promStopCmd = &cobra.Command{
 		}
 
 		all, _ := cmd.Flags().GetBool("all")
-		runID, _ := cmd.Flags().GetString("run-id")
-
-		if !all && runID == "" {
-			return fmt.Errorf("either --run-id or --all is required")
+		if !all && !runRefGiven(cmd) {
+			return errors.New("either --run-id, --build-id with --build-number, or --all is required")
 		}
 
 		if all {
 			return stopAllContainers(ctx, cmd, engine)
 		}
 
+		runID, err := resolveRunRef(cmd)
+		if err != nil {
+			return err
+		}
 		dir, err := promRunDir(promDataRoot(), runID)
 		if err != nil {
 			return err
@@ -313,6 +358,7 @@ var promStopCmd = &cobra.Command{
 		}
 		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Stopped and removed %s\n", containerName)
 
+		removeRunStack(ctx, engine, promShort(runID))
 		removePromData(cmd.ErrOrStderr(), dir)
 		return nil
 	},
@@ -384,15 +430,54 @@ func removeOrphanDataDirs(w io.Writer, root string, listContainers func() ([]str
 	}
 }
 
-// claimRunDir creates a run's data directory and fails when it exists: another
-// start of the run holds it, or the sweep could not remove what it holds.
+// lockRun takes the start lock of runID under root, waiting while another
+// start of the run holds it, and returns its release. The lock goes with the
+// process, so a start that dies never leaves it taken.
+func lockRun(ctx context.Context, w io.Writer, root, runID string) (func(), error) {
+	path, err := childPath(root, runID+".lock")
+	if err != nil {
+		return nil, fmt.Errorf("invalid run ID: %w", err)
+	}
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		return nil, fmt.Errorf("creating data directory: %w", err)
+	}
+	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o644)
+	if err != nil {
+		return nil, fmt.Errorf("locking the start of run %s: %w", runID, err)
+	}
+	waiting := false
+	for {
+		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		if err == nil {
+			return func() { _ = f.Close() }, nil
+		}
+		if !errors.Is(err, syscall.EWOULDBLOCK) {
+			_ = f.Close()
+			return nil, fmt.Errorf("locking the start of run %s: %w", runID, err)
+		}
+		if !waiting {
+			_, _ = fmt.Fprintf(w, "waiting for another start of run %s\n", runID)
+			waiting = true
+		}
+		select {
+		case <-ctx.Done():
+			_ = f.Close()
+			return nil, ctx.Err()
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+}
+
+// claimRunDir creates a run's data directory and fails when it exists. The
+// caller holds the run's start lock, so the directory is a leftover that
+// could not be removed.
 func claimRunDir(dir string) error {
 	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
 		return fmt.Errorf("creating data directory: %w", err)
 	}
 	if err := os.Mkdir(dir, 0o755); errors.Is(err, fs.ErrExist) {
-		return fmt.Errorf("%s already exists: another start of this run may be in progress, "+
-			"otherwise remove it (files an older argus left as nobody need sudo rm -rf)", dir)
+		return fmt.Errorf("%s is left from an earlier start and could not be removed: "+
+			"remove it (files an older argus left as nobody need sudo rm -rf)", dir)
 	} else if err != nil {
 		return fmt.Errorf("creating data directory: %w", err)
 	}
@@ -473,13 +558,17 @@ func rootlessPodman(ctx context.Context, engine string) bool {
 	return err == nil && strings.TrimSpace(string(out)) == "true"
 }
 
-func promContainerName(runID string) string {
-	// Use first 8 chars of run ID for brevity
-	short := runID
-	if len(short) > 8 {
-		short = short[:8]
+// promShort returns the first 8 characters of runID, which name the
+// containers and the network of the run.
+func promShort(runID string) string {
+	if len(runID) > 8 {
+		return runID[:8]
 	}
-	return promContainerPrefix + short
+	return runID
+}
+
+func promContainerName(runID string) string {
+	return promContainerPrefix + promShort(runID)
 }
 
 // childPath returns root/name when name is a single path element, so the path
@@ -567,7 +656,7 @@ func promAwaitReady(ctx context.Context, engine, name string) (string, error) {
 	var port string
 	err := running()
 	if err == nil {
-		if port, err = getContainerPort(ctx, engine, name); err == nil {
+		if port, err = getContainerPort(ctx, engine, name, "9090/tcp"); err == nil {
 			err = waitPromReady(ctx, "http://localhost:"+port, running, promReadyTimeout)
 		}
 	}
@@ -610,8 +699,10 @@ func waitPromReady(ctx context.Context, baseURL string, running func() error, ti
 	}
 }
 
-func getContainerPort(ctx context.Context, engine, name string) (string, error) {
-	out, err := exec.CommandContext(ctx, engine, "port", name, "9090/tcp").Output()
+// getContainerPort returns the host port that containerPort of the container
+// name is published on.
+func getContainerPort(ctx context.Context, engine, name, containerPort string) (string, error) {
+	out, err := exec.CommandContext(ctx, engine, "port", name, containerPort).Output()
 	if err != nil {
 		return "", err
 	}
@@ -642,6 +733,7 @@ func stopAllContainers(ctx context.Context, cmd *cobra.Command, engine string) e
 		_, _ = fmt.Fprintln(cmd.OutOrStdout(), "All argus prometheus containers stopped and removed.")
 	}
 
+	removeAllRunStacks(ctx, engine)
 	removePromData(cmd.ErrOrStderr(), promDataRoot())
 	return nil
 }
@@ -656,6 +748,7 @@ func pruneOldContainers(ctx context.Context, engine string) {
 	}
 	for _, name := range staleContainers(string(out), time.Now().Add(-promMaxTTL)) {
 		_ = exec.CommandContext(ctx, engine, "rm", "-f", name).Run()
+		removeRunStack(ctx, engine, strings.TrimPrefix(name, promContainerPrefix))
 	}
 }
 
@@ -679,24 +772,28 @@ func staleContainers(psOutput string, cutoff time.Time) []string {
 	return stale
 }
 
-func findMonitorSetLog(ctx context.Context, client *api.Client, runID string) (string, error) {
+// fetchRun returns the typed run of runID.
+func fetchRun(ctx context.Context, client *api.Client, runID string) (any, error) {
 	runType, err := ResolveRunType(ctx, client, runID)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 
 	handler, ok := RunTypeHandlers[runType]
 	if !ok {
-		return "", fmt.Errorf("unknown run type %q", runType)
+		return nil, fmt.Errorf("unknown run type %q", runType)
 	}
 
 	route := fmt.Sprintf(api.TestRunGet, runType, runID)
 	req, err := client.NewRequest(ctx, "GET", route, nil)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
+	return handler(client, req)
+}
 
-	run, err := handler(client, req)
+func findMonitorSetLog(ctx context.Context, client *api.Client, runID string) (string, error) {
+	run, err := fetchRun(ctx, client, runID)
 	if err != nil {
 		return "", err
 	}
@@ -809,10 +906,11 @@ func writePromConfig(configPath, contents string) error {
 }
 
 // promRunArgs returns the run arguments that start Prometheus as the calling
-// user on the run's data directory. keepID maps the calling user into the
-// container unchanged, which rootless Podman needs to write the directory.
-func promRunArgs(containerName, dataDir, configPath string, uid, gid int, keepID bool) []string {
-	args := []string{"run", "-d", "--name", containerName}
+// user on the run's data directory, reachable as prometheus on network.
+// keepID maps the calling user into the container unchanged, which rootless
+// Podman needs to write the directory.
+func promRunArgs(containerName, network, dataDir, configPath string, uid, gid int, keepID bool) []string {
+	args := []string{"run", "-d", "--name", containerName, "--network", network, "--network-alias", "prometheus"}
 	// os.Getuid reports -1 on Windows, where the container keeps the image's user.
 	if uid != -1 {
 		args = append(args, "--user", fmt.Sprintf("%d:%d", uid, gid))
@@ -839,12 +937,9 @@ func promRunArgs(containerName, dataDir, configPath string, uid, gid int, keepID
 // ---------------------------------------------------------------------------
 
 func init() {
-	// prometheus start
-	promStartCmd.Flags().String("run-id", "", "Run UUID (required)")
-	_ = promStartCmd.MarkFlagRequired("run-id")
+	addRunRefFlags(promStartCmd, true)
 
-	// prometheus stop
-	promStopCmd.Flags().String("run-id", "", "Run UUID")
+	addRunRefFlags(promStopCmd, false)
 	promStopCmd.Flags().Bool("all", false, "Stop all argus prometheus containers")
 
 	prometheusCmd.AddCommand(promListCmd, promStartCmd, promStopCmd)
