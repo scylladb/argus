@@ -153,9 +153,10 @@ whether it comes from the group.
 | Finalize of a run that passed, or of a test that is not monitored or not enabled | Nothing is queued |
 | The queue write fails | Logged; the finalize answers as before |
 | A queue read gives no `after` and no `since` | The last hour |
-| A row queued in the last five seconds | Left for the next read, so a row that a slower worker writes with an earlier time UUID is not skipped |
+| A row queued in the last 30 seconds | Left for the next read, so a row that a slower worker writes with an earlier time UUID is not skipped |
 | `after` or `since` older than seven days | Read from seven days ago |
-| `after` is not a time UUID, or `limit` is outside 1..500 | `DataValidationError` |
+| `after` is not a time UUID, `since` is not a finite number, or `limit` is outside 1..500 | `DataValidationError` |
+| A finalized run has no build URL | Nothing is queued; Zeus could not use it |
 | A non-admin calls an admin route | 403, as every admin route does |
 
 ## Contracts
@@ -254,7 +255,7 @@ GET  /api/v1/jobs/queue?after=<timeuuid>&since=<epoch seconds>&limit=200
                 "build_id": "scylla-master/longevity/…",
                 "build_url": "https://jenkins.scylladb.com/job/…/42/",
                 "build_number": 42, "status": "failed", "end_time": "…"}],
-     "cursor": "<timeuuid>"}   # the last item's, or the given after
+     "cursor": "<timeuuid>"}   # the last item's, or where the read started
 ```
 
 `after` wins over `since`. Items come in `queued_at` order, oldest first.
@@ -285,6 +286,7 @@ class MonitoredJobsService:
     async def state(self, test_id: UUID) -> dict: ...
     async def set_state(self, user: User, test_id: UUID, monitored: bool) -> dict: ...
     async def forget_tests(self, test_ids: list[UUID]) -> None: ...
+    async def forget_exclusions(self, test_ids: list[UUID]) -> None: ...
     async def forget_groups(self, group_ids: list[UUID]) -> None: ...
     async def list_items(self, query: str, release_id: UUID | None,
                          offset: int, limit: int) -> dict: ...
@@ -292,14 +294,14 @@ class MonitoredJobsService:
     async def by_build(self, build_id: str) -> dict: ...
     async def summary(self, build_ids: list[str], runs: int) -> dict: ...
     async def queue_run(self, run: PluginModelBase) -> bool: ...   # True: queued
-    async def queue_items(self, after: UUID | None, since: datetime | None,
-                          limit: int) -> dict: ...
+    async def queue_items(self, after: str | None, since: float | None,
+                          limit: int) -> dict: ...   # after: a time UUID; since: epoch seconds
 ```
 
 `ClientService.finish_run` calls `queue_run` after it saved the run.
 
-`ReleaseManagerService` calls `forget_tests` and `forget_groups` from its
-delete paths.
+`ReleaseManagerService` calls `forget_tests`, `forget_exclusions` and
+`forget_groups` from its delete paths.
 
 ## Risks
 
@@ -341,9 +343,11 @@ delete paths.
 - A run is queued at finalize, when its status is final and its cluster
   logs are uploaded. Queueing on the first log upload would also queue the
   runs that pass. (review)
-- A read stops five seconds before now. Four workers write the queue, and
-  a row can land after a row with a later time UUID; the delay keeps the
-  cursor from passing it. (build)
+- A read stops 30 seconds before now. Four workers write the queue, and
+  a row can land after a row with a later time UUID, as late as a write the
+  driver retries after a timeout; the delay keeps the cursor from passing
+  it. Zeus waits up to 30 seconds more, still well before the Jenkins
+  build ends. (review)
 - The queue is partitioned by day and expires after seven days, so a read
   after a cursor costs a few partitions and the table needs no
   cleanup. (review)

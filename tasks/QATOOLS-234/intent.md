@@ -95,5 +95,5 @@ Argus resolves a build to a run only with a build number,
 
 ## Out of scope
 
-- The Zeus change that reads the list instead of the file.
+- The Zeus change that reads the queue and the list instead of the file.
 - A release-level switch.
