@@ -62,7 +62,8 @@
         };
     };
 
-    const initialState = buildInitialState(untrack(() => view));
+    const editedView = untrack(() => view);
+    const initialState = buildInitialState(editedView);
     const droppedWidgets = initialState.dropped;
     let form = $state(initialState.form);
     let widgets = $state(initialState.widgets);
@@ -156,7 +157,7 @@
     };
 
     const saveView = function () {
-        return view ? updateView(view.id) : createView();
+        return editedView ? updateView(editedView.id) : createView();
     };
 
     const testLookup = async function (query: string) {
@@ -232,7 +233,7 @@
     };
 
     const resetForm = function () {
-        const state = buildInitialState(view);
+        const state = buildInitialState(editedView);
         form = state.form;
         widgets = state.widgets;
         selectedItems = [];
@@ -321,7 +322,7 @@
                     {/each}
                 </div>
             </div>
-            <button class="btn mb-2" class:btn-success={!view} class:btn-warning={view} onclick={saveView}>{view ? "Update" : "Create"} view</button>
+            <button class="btn mb-2" class:btn-success={!editedView} class:btn-warning={editedView} onclick={saveView}>{editedView ? "Update" : "Create"} view</button>
             {#if onCancel}
                 <button class="btn btn-secondary" onclick={onCancel}>Cancel</button>
             {:else}

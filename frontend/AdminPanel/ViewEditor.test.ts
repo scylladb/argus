@@ -100,6 +100,20 @@ describe("ViewEditor", () => {
         expect(widgets.map((w: { type: string; position: number }) => [w.type, w.position])).toEqual([["testDashboard", 1]]);
     });
 
+    it("updates the view it was opened with when the prop changes", async () => {
+        const fetchMock = mockFetch(true);
+        const onSaved = vi.fn();
+        const { rerender } = render(ViewEditor, { props: { view: VIEW, onSaved } });
+
+        await rerender({ view: { ...VIEW, id: "v9", display_name: "Other View" }, onSaved });
+        await fireEvent.click(screen.getByRole("button", { name: "Update view" }));
+
+        await waitFor(() => expect(onSaved).toHaveBeenCalledWith({ id: "v1" }));
+        const body = postedBody(fetchMock, "/api/v1/views/update");
+        expect(body.viewId).toBe("v1");
+        expect(body.updateData.display_name).toBe("My View");
+    });
+
     it("cancels through onCancel", async () => {
         const onCancel = vi.fn();
         render(ViewEditor, { props: { view: VIEW, onSaved: vi.fn(), onCancel } });

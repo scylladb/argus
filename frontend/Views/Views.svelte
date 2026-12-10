@@ -159,11 +159,13 @@
         <div>{editedView ? `Editing ${editedView.display_name || editedView.name}` : "Creating new View"}</div>
     {/snippet}
     {#snippet body()}
-        <ViewEditor
-            view={editedView}
-            onSaved={(saved) => onViewSaved(saved, !editedView)}
-            onCancel={() => editorState = null}
-        />
+        {#key editedView?.id}
+            <ViewEditor
+                view={editedView}
+                onSaved={(saved) => onViewSaved(saved, !editedView)}
+                onCancel={() => editorState = null}
+            />
+        {/key}
     {/snippet}
 </ModalWindow>
 {/if}
