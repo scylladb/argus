@@ -118,7 +118,7 @@ sequenceDiagram
     C->>DB: save the run
     C->>S: queue_run(run)
     S->>DB: test, test row, group row
-    alt failed, test_error or error, and monitored and enabled
+    alt failed, test_error, error or aborted, and monitored and enabled
         S->>DB: queue row in today's partition, 7 day TTL
     end
     Z->>C: GET /api/v1/jobs/queue?after=<cursor>
@@ -127,8 +127,9 @@ sequenceDiagram
     S-->>Z: {items, cursor}
 ```
 
-The queue holds the runs whose final status is `failed`, `test_error` or
-`error`, written once, at finalize. SCT sets the status and then finalizes,
+The queue holds the runs whose final status is `failed`, `test_error`,
+`error` or `aborted`, written once, at finalize. These are the runs the
+Jenkins path of Zeus investigated: every status but `passed`. SCT sets the status and then finalizes,
 after it uploaded the cluster logs. A run finalized twice is queued twice;
 Zeus keys a run by its id and investigates it once.
 
@@ -255,7 +256,7 @@ GET  /api/v1/jobs/queue?after=<timeuuid>&since=<epoch seconds>&limit=200
                 "build_id": "scylla-master/longevity/…",
                 "build_url": "https://jenkins.scylladb.com/job/…/42/",
                 "build_number": 42, "status": "failed", "end_time": "…"}],
-     "cursor": "<timeuuid>"}   # the last item's, or where the read started
+     "cursor": "<timeuuid>"}   # the last item's on a full page, else the end of the settled window
 ```
 
 `after` wins over `since`. Items come in `queued_at` order, oldest first.
