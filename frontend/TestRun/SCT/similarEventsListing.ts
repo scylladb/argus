@@ -45,7 +45,7 @@ const compareBy = (key: SortKey, left: RankedSimilarEvent, right: RankedSimilarE
     case "start_time":
         return compareText(left.start_time ?? "", right.start_time ?? "");
     case "version":
-        return compareVersions(left.version, right.version);
+        return compareVersions(left.version, right.version) || compareText(left.version ?? "", right.version ?? "");
     case "issues":
         return (left.issues?.length ?? 0) - (right.issues?.length ?? 0);
     }

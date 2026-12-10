@@ -10,11 +10,14 @@ button heads every column, and a click sorts by that column or reverses the
 direction. Rank ascending is the default order. Below the `lg` breakpoint the
 header becomes a wrapped bar of the same sort buttons, and each row stacks
 its fields over two or three lines, so nothing scrolls sideways. The sorting
-runs in the browser. The backend does not change.
+runs in the browser. The modal loads the run info 20 runs at a time, and a
+"Load more" button fetches the next 20 of the runs the search found.
 
 ## Constraints
 
-- No API change: the two endpoints keep their requests and responses.
+- `/event/similar` keeps its request and response. `/similar_runs_info`
+  keeps its response and gains one optional request field, `limit`, so a
+  client that omits it gets the answer it got before.
 - The similarity order exists only as the order of the
   `/event/similar` response. The rank must be taken before any sort or filter
   touches the array.
@@ -25,16 +28,22 @@ runs in the browser. The backend does not change.
 
 `SctSimilarEvents` keeps the button, the two fetches and the modal. After the
 first fetch it stamps each event with `rank`, its 1-based position. The
-runs-info merge then drops the runs without info and keeps the rank, so a gap
-in the numbers shows a dropped run. `SimilarEventsList` holds the sort state
+search returns up to 50 runs. The runs-info endpoint answers for at most
+`limit` of the run IDs it receives, 20 by default: the runs with linked
+issues first, then the rest, each group in rank order. The modal appends the
+answered runs to the list. "Load more" sends the run IDs not yet answered,
+and it disappears when every run is listed or a page answers none. A gap in
+the numbers shows a run not loaded yet, or one whose run info is missing.
+`SimilarEventsList` holds the sort state
 and renders the header and the rows. A pure module computes the order.
 `SimilarEventRow` renders one run.
 
 ```mermaid
 flowchart LR
     B[Find Similar Events] --> F1["POST /event/similar"]
-    F1 -->|rank = position| F2["POST /similar_runs_info"]
-    F2 -->|merge, drop runs without info| L[SimilarEventsList]
+    F1 -->|rank = position| F2["POST /similar_runs_info, limit 20"]
+    F2 -->|append the answered runs| L[SimilarEventsList]
+    M[Load more] -->|run IDs not yet answered| F2
     L -->|sort state| S[similarEventsListing]
     S -->|ordered events| R[SimilarEventRow x n]
     H[Header sort button] -->|nextSort| L
@@ -48,7 +57,7 @@ order is stable and two equal rows never swap:
 | # | `rank` | ascending | the rank |
 | Build | `build` | ascending | `build_job` with numeric collation, then `build_number` |
 | Started | `start_time` | descending | the ISO start time |
-| Version | `version` | ascending | `compareVersions`, with `unknown` and a missing version last in both directions |
+| Version | `version` | ascending | `compareVersions`, then the full string with numeric collation, so the builds of one release order by build date; `unknown` and a missing version last in both directions |
 | Issues | `issues` | descending | the number of linked issues |
 
 A click on the active column reverses its direction. A click on another
@@ -69,13 +78,18 @@ run ID in its `title` when the text is truncated.
 
 ### Inputs
 
-No change. The fields the list reads:
+The fields the list reads, and the new request field:
 
 ```
 POST /api/v1/client/sct/<run_id>/event/similar   # response[]: run_id, severity, ts
-POST /api/v1/client/sct/similar_runs_info        # response[run_id]: build_id, build_job, build_number,
+POST /api/v1/client/sct/similar_runs_info        # request: run_ids[] in rank order, limit (optional, >= 1, default 20)
+                                                 # response[run_id]: build_id, build_job, build_number,
                                                  #   start_time, version, issues[]
 ```
+
+`limit` replaces the `MAX_SIMILARS` constant. The runs with linked issues
+come first in rank order, not in the order the issue links are read, so
+each page holds the best-ranked of them.
 
 ### Module API
 
@@ -120,4 +134,7 @@ interface Props { event: RankedSimilarEvent; issueAttach?: (url: string) => void
   be sorted back to. (spec)
 - Below `lg` the sort buttons wrap into a "Sort by" bar and each row
   stacks. (spec)
-- The sorting runs in the browser. The list holds at most 50 runs. (spec)
+- The sorting runs in the browser, over the runs loaded so far. (spec)
+- The run info loads 20 runs at a time behind "Load more", and the
+  runs-info endpoint takes the page size as `limit`, in place of the fixed
+  20 of `MAX_SIMILARS`. (spec)

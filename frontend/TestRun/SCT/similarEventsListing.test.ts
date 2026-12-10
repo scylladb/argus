@@ -94,6 +94,16 @@ describe("sortSimilarEvents", () => {
         expect(ranks(events, { key: "version", direction: "desc" })).toEqual([2, 4, 5, 1, 3]);
     });
 
+    it("orders builds of one release by their build date", () => {
+        const events = [
+            ranked(1, { version: "2026.1.0~dev-0.20261201.0a1b2c3" }),
+            ranked(2, { version: "2026.1.0~dev-0.20261115.4d5e6f7" }),
+            ranked(3, { version: "2026.1.0~dev-0.20261130.8a9b0c1" }),
+        ];
+        expect(ranks(events, { key: "version", direction: "asc" })).toEqual([2, 3, 1]);
+        expect(ranks(events, { key: "version", direction: "desc" })).toEqual([1, 3, 2]);
+    });
+
     it("orders by the number of linked issues", () => {
         const events = [ranked(1, { issues: issues(1) }), ranked(2, { issues: issues(3) }), ranked(3, { issues: undefined })];
         expect(ranks(events, { key: "issues", direction: "desc" })).toEqual([2, 1, 3]);
