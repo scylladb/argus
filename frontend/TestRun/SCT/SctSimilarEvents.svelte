@@ -13,14 +13,12 @@
 </script>
 
 <script lang="ts">
-    import { faCheckCircle, faDotCircle, faExclamationTriangle, faPlus } from "@fortawesome/free-solid-svg-icons";
+    import { faExclamationTriangle } from "@fortawesome/free-solid-svg-icons";
     import Fa from "svelte-fa";
     import { sendMessage } from "../../Stores/AlertStore";
     import ModalWindow from "../../Common/ModalWindow.svelte";
-    import { timestampToISODate } from "../../Common/DateUtils";
-    import IssueBadge from "../../Common/IssueBadge.svelte";
-    import { getUrl } from "../../Common/IssueTypes";
-    import { runUrl } from "../../Common/RunUtils";
+    import SimilarEventsList from "./SimilarEventsList.svelte";
+    import { rankEvents, type RankedSimilarEvent } from "./similarEventsListing";
 
     interface Props {
         event: SCTEvent;
@@ -30,10 +28,12 @@
 
     let { event, runId, issueAttach }: Props = $props();
     let showModal = $state(false);
-    let similarEvents: SimilarEventExtended[] = $state([]);
-    let originalSimilarEventsCount = $state(0);
+    let candidates: RankedSimilarEvent[] = $state([]);
+    let similarEvents: RankedSimilarEvent[] = $state([]);
+    let exhausted = $state(false);
     let loadingSimilars = $state(false);
     let fetchingRunInfo = $state(false);
+    const hasMore = $derived(!exhausted && similarEvents.length < candidates.length);
 
     const fetchSimilarEvents = async function () {
         loadingSimilars = true;
@@ -56,10 +56,8 @@
 
             const data = await response.json();
             if (data.status === "ok") {
-                similarEvents = data.response || [];
-                originalSimilarEventsCount = similarEvents.length;
-                // Fetch run info for all similar events
-                if (similarEvents.length > 0) {
+                candidates = rankEvents(data.response || []);
+                if (candidates.length > 0) {
                     await fetchRunsInfo();
                 }
             } else {
@@ -77,14 +75,15 @@
     const fetchRunsInfo = async function () {
         fetchingRunInfo = true;
         try {
-            const runIds = similarEvents.map(e => e.run_id);
+            const loaded = new Set(similarEvents.map(e => e.run_id));
+            const pending = candidates.filter(e => !loaded.has(e.run_id));
             const response = await fetch("/api/v1/client/sct/similar_runs_info", {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
                 },
                 body: JSON.stringify({
-                    run_ids: runIds,
+                    run_ids: pending.map(e => e.run_id),
                 }),
             });
 
@@ -92,8 +91,8 @@
                 const data = await response.json();
                 if (data.status === "ok") {
                     const runsInfo = data.response;
-                    // Merge run info into similar events and filter out events without run info
-                    similarEvents = similarEvents
+                    const answered = pending
+                        .filter(event => runsInfo[event.run_id] !== undefined)
                         .map(event => ({
                             ...event,
                             build_id: runsInfo[event.run_id]?.build_id,
@@ -102,8 +101,9 @@
                             start_time: runsInfo[event.run_id]?.start_time,
                             version: runsInfo[event.run_id]?.version,
                             issues: runsInfo[event.run_id]?.issues || [],
-                        }))
-                        .filter(event => runsInfo[event.run_id] !== undefined);
+                        }));
+                    exhausted = answered.length === 0;
+                    similarEvents = [...similarEvents, ...answered];
                 } else {
                     console.error("Error fetching similar runs info:", data);
                 }
@@ -119,7 +119,7 @@
     };
 
     const toggleModal = async function () {
-        if (!showModal && similarEvents.length === 0) {
+        if (!showModal && candidates.length === 0) {
             await fetchSimilarEvents();
         }
         showModal = !showModal;
@@ -141,8 +141,8 @@
         <Fa icon={faExclamationTriangle}/>
         {#if loadingSimilars}
             <span class="spinner-border spinner-border-sm"></span>
-        {:else if originalSimilarEventsCount > 0}
-            Found {originalSimilarEventsCount} Similar Events
+        {:else if candidates.length > 0}
+            Found {candidates.length} Similar Events
         {:else}
             Find Similar Events
         {/if}
@@ -155,7 +155,7 @@
             Similar Events {#if similarEvents.length > 0}({similarEvents.length}){/if}
         {/snippet}
         {#snippet body()}
-            {#if loadingSimilars || fetchingRunInfo}
+            {#if loadingSimilars || (fetchingRunInfo && similarEvents.length === 0)}
                 <div class="d-flex justify-content-center align-items-center" style="min-height: 200px;">
                     <div class="spinner-border" role="status">
                         <span class="visually-hidden">Loading similar events...</span>
@@ -168,82 +168,27 @@
                         {/if}
                     </span>
                 </div>
-            {:else if similarEvents.length === 0}
+            {:else if similarEvents.length === 0 && !hasMore}
                 <div class="text-center text-muted p-4">
                     <p class="fs-5">No similar events found</p>
                     <p class="small">This event doesn't have any similar patterns in other test runs.</p>
                 </div>
             {:else}
-                <div class="table-responsive">
-                    <table class="table table-striped table-hover">
-                        <thead>
-                            <tr>
-                                <th>Build ID</th>
-                                <th>Start Time</th>
-                                <th>Version</th>
-                                <th>Issues</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {#each similarEvents as similarEvent}
-                                <tr>
-                                    <td>
-                                        <a
-                                            href={runUrl(similarEvent.build_job, similarEvent.build_number)}
-                                            target="_blank"
-                                            title={similarEvent.run_id}
-                                        >
-                                            {#if similarEvent.build_id}
-                                                {similarEvent.build_id}
-                                            {:else}
-                                                {similarEvent.run_id.slice(0, 8)}...
-                                            {/if}
-                                        </a>
-                                    </td>
-                                    <td class="date-column">
-                                        {#if similarEvent.start_time}
-                                            {timestampToISODate(similarEvent.start_time)}
-                                        {:else}
-                                            -
-                                        {/if}
-                                    </td>
-                                    <td>
-                                        {#if similarEvent.version}
-                                            <span class="badge bg-secondary">{similarEvent.version}</span>
-                                        {:else}
-                                            -
-                                        {/if}
-                                    </td>
-                                    <td>
-                                        {#if similarEvent.issues && similarEvent.issues.length > 0}
-                                            {#each similarEvent.issues as issue}
-                                                <div class="mb-1 d-flex align-items-center">
-                                                        <button
-                                                            class="btn btn-sm btn-primary me-2"
-                                                            title="Add this issue to the current run"
-                                                            onclick={() => issueAttach?.(getUrl(issue))}
-                                                        >
-                                                            <Fa icon={faPlus}/>
-                                                        </button>
-                                                        <IssueBadge {issue} />
-                                                </div>
-                                            {/each}
-                                        {:else}
-                                            <span class="text-muted small">No issues</span>
-                                        {/if}
-                                    </td>
-                                </tr>
-                            {/each}
-                        </tbody>
-                    </table>
-                </div>
+                <SimilarEventsList events={similarEvents} {issueAttach} />
+                {#if hasMore}
+                    <div class="d-flex flex-wrap justify-content-center align-items-center gap-3 mt-3">
+                        <span class="small text-muted">
+                            Showing {similarEvents.length} of {candidates.length} similar runs
+                        </span>
+                        <button class="btn btn-sm btn-outline-primary" onclick={fetchRunsInfo} disabled={fetchingRunInfo}>
+                            {#if fetchingRunInfo}
+                                <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+                            {/if}
+                            Load more
+                        </button>
+                    </div>
+                {/if}
             {/if}
         {/snippet}
     </ModalWindow>
 {/if}
-
-<style>
-    .date-column {
-        white-space: nowrap;
-    }
-</style>

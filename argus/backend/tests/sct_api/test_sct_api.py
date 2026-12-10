@@ -1014,6 +1014,47 @@ async def test_similar_runs_info_lists_linked_github_issue(api_client, sct_run_i
     assert info["issues"][0]["title"] == "Similar failure"
 
 
+def test_similar_runs_info_answers_at_most_limit_runs_in_rank_order(api_client, fake_test):
+    run_ids = [_submit_sct_run(api_client, fake_test) for _ in range(3)]
+    resp = api_client.post(
+        "/api/v1/client/sct/similar_runs_info",
+        json={"run_ids": run_ids, "limit": 2},
+    )
+    assert resp.json()["status"] == "ok", resp.text
+    assert list(resp.json()["response"]) == run_ids[:2]
+
+
+async def test_similar_runs_info_answers_runs_with_issues_first_in_rank_order(api_client, fake_test, issue_service,
+                                                                            logged_in_user):
+    run_ids = [_submit_sct_run(api_client, fake_test) for _ in range(3)]
+    repo = f"argus-{uuid4().hex[:8]}"
+    remote_repo = MagicMock(name="Repository")
+    remote_repo.get_issue.side_effect = lambda number: fake_remote_github_issue(owner="scylladb", repo=repo,
+                                                                                  number=number)
+    remote_client = MagicMock(name="GithubClient")
+    remote_client.get_repo.return_value = remote_repo
+    with patch.object(issue_service.gh, "gh", remote_client):
+        for number, run_id in ((5, run_ids[2]), (4, run_ids[1])):
+            await issue_service.submit(issue_url=f"https://github.com/scylladb/{repo}/issues/{number}",
+                                       test_id=fake_test.id, run_id=UUID(run_id), user=logged_in_user)
+
+    resp = api_client.post(
+        "/api/v1/client/sct/similar_runs_info",
+        json={"run_ids": run_ids, "limit": 1},
+    )
+    assert resp.json()["status"] == "ok", resp.text
+    assert list(resp.json()["response"]) == [run_ids[1]]
+
+
+def test_similar_runs_info_rejects_a_limit_below_one(api_client, sct_run_id):
+    resp = api_client.post(
+        "/api/v1/client/sct/similar_runs_info",
+        json={"run_ids": [sct_run_id], "limit": 0},
+    )
+    assert resp.json()["status"] == "error"
+    assert resp.json()["response"]["exception"] == "RequestValidationError"
+
+
 def test_similar_runs_info_keys_runs_by_canonical_id(api_client, sct_run_id):
     resp = api_client.post(
         "/api/v1/client/sct/similar_runs_info",

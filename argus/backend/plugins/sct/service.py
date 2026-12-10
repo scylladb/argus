@@ -53,7 +53,7 @@ from argus.common.enums import NemesisStatus, ResourceState, TestStatus
 from argus.common.utils import clamp_ts_to_milliseconds
 
 LOGGER = logging.getLogger(__name__)
-MAX_SIMILARS = 20
+SIMILAR_RUNS_LIMIT = 20
 CONDITIONAL_WRITE_ATTEMPTS = 5
 
 
@@ -741,11 +741,12 @@ class SCTService:
         }
 
     @staticmethod
-    async def get_similar_runs_info(run_ids: list[UUID]):
+    async def get_similar_runs_info(run_ids: list[UUID], limit: int = SIMILAR_RUNS_LIMIT):
         """Get build IDs and issues for a list of run IDs
 
         Args:
-            run_ids: List of run IDs to fetch information for
+            run_ids: List of run IDs to fetch information for, in similarity order
+            limit: Maximum number of runs to return information for
 
         Returns:
             Dictionary mapping run IDs to their information (build_id, start_time, and issues)
@@ -769,15 +770,15 @@ class SCTService:
         for link in itertools.chain.from_iterable(link_chunks):
             all_issue_links.setdefault(link.run_id, []).append(link)
 
-        # Step 2: Fetch all unique issue details and the test runs that have issue links (limiting to MAX_SIMILARS runs)
+        # Step 2: Fetch all unique issue details and the test runs that have issue links (limiting to limit runs)
         all_issue_ids = list(dict.fromkeys(link.issue_id for links in all_issue_links.values() for link in links))
-        runs_with_issues = list(all_issue_links.keys())
+        runs_with_issues = [run_id for run_id in run_ids if run_id in all_issue_links]
 
         issue_chunks = list(chunk(all_issue_ids))
         github_chunks, jira_chunks, fetched_runs = await asyncio.gather(
             asyncio.gather(*(GithubIssue.find(id__in=batch_issue_ids).all() for batch_issue_ids in issue_chunks)),
             asyncio.gather(*(JiraIssue.find(id__in=batch_issue_ids).all() for batch_issue_ids in issue_chunks)),
-            asyncio.gather(*(fetch_run(run_id, "test run") for run_id in runs_with_issues[:MAX_SIMILARS])),
+            asyncio.gather(*(fetch_run(run_id, "test run") for run_id in runs_with_issues[:limit])),
         )
 
         issues_by_id = {}
@@ -789,7 +790,7 @@ class SCTService:
         # Step 3: Keep the test runs that were found
         test_runs = {
             run_id: test_run
-            for run_id, test_run in zip(runs_with_issues[:MAX_SIMILARS], fetched_runs)
+            for run_id, test_run in zip(runs_with_issues[:limit], fetched_runs)
             if test_run is not None
         }
         packages = await SCTPackage.for_runs(test_runs)
@@ -850,12 +851,12 @@ class SCTService:
                 result[str(run_id)] = {"build_id": None,
                                   "start_time": None, "issues": []}
 
-        # Step 5: If less than MAX_SIMILARS results, fetch MAX_SIMILARS more run details
-        if len(result) < MAX_SIMILARS:
+        # Step 5: If less than limit results, fetch more run details up to limit
+        if len(result) < limit:
             remaining_run_ids = [
                 run_id for run_id in run_ids if str(run_id) not in result]
             additional_needed = min(
-                MAX_SIMILARS - len(result), len(remaining_run_ids))
+                limit - len(result), len(remaining_run_ids))
 
             if additional_needed > 0:
                 additional_run_ids = remaining_run_ids[:additional_needed]

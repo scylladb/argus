@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 
 from argus.backend.models.web import User
 from argus.backend.plugins.sct.events.processor import get_event_processor
-from argus.backend.plugins.sct.service import SCTService, SCTServiceException
+from argus.backend.plugins.sct.service import SIMILAR_RUNS_LIMIT, SCTService, SCTServiceException
 from argus.backend.plugins.sct.testrun import SCTEventSeverity
 from argus.backend.service.user import api_current_user
 from argus.backend.util.encoders import APIResponse
@@ -83,6 +83,7 @@ class SimilarEventRequest(BaseModel):
 
 class SimilarRunsInfoRequest(BaseModel):
     run_ids: list[UUID]
+    limit: int = Field(default=SIMILAR_RUNS_LIMIT, ge=1)
 
 
 class EventSearchRequest(BaseModel):
@@ -393,7 +394,7 @@ async def sct_search_events(payload: EventSearchRequest, user: User = Depends(ap
 async def sct_get_similar_runs_info(payload: SimilarRunsInfoRequest,
                               user: User = Depends(api_current_user)):
     """Get build IDs and issues for a list of run IDs"""
-    result = await SCTService.get_similar_runs_info(run_ids=payload.run_ids)
+    result = await SCTService.get_similar_runs_info(run_ids=payload.run_ids, limit=payload.limit)
     return APIResponse({
         "status": "ok",
         "response": result
