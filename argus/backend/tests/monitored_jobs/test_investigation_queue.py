@@ -1,13 +1,16 @@
 import time
 from dataclasses import asdict
+from types import SimpleNamespace
 from datetime import timedelta
 from unittest.mock import patch
 from uuid import UUID, uuid4
 
 import pytest
 from cassandra.cluster import NoHostAvailable
+from cassandra.util import min_uuid_from_time
 
 from argus.backend.error_handlers import DataValidationError
+from argus.backend.models.monitored import ArgusInvestigationQueue
 from argus.backend.models.web import ArgusGroup, ArgusRelease, ArgusTest
 from argus.backend.service import monitored_jobs
 from argus.backend.service.client_service import ClientService
@@ -118,19 +121,47 @@ async def test_finalize_survives_a_database_failure_in_the_queue(client_service,
     {"after": str(uuid4()), "since": None, "limit": 10},
     {"after": None, "since": None, "limit": 0},
     {"after": None, "since": None, "limit": 501},
+    {"after": None, "since": float("nan"), "limit": 10},
 ])
 async def test_a_bad_read_is_refused(kwargs):
     with pytest.raises(DataValidationError):
         await MonitoredJobsService().queue_items(**kwargs)
 
 
-async def test_an_old_cursor_reads_from_the_retention_floor(client_service, own_test):
+@pytest.mark.parametrize("old", [
+    {"after": None, "since": time.time() - 30 * 24 * 3600},
+    {"after": str(min_uuid_from_time(time.time() - 30 * 24 * 3600)), "since": None},
+    {"after": None, "since": 1e20},
+])
+async def test_an_old_or_far_read_spans_at_most_eight_days(client_service, own_test, old):
     await MonitoredJobsService().set_state(g.user, own_test.id, True)
     run_id = await finalize(client_service, own_test, "failed")
 
-    page = await MonitoredJobsService().queue_items(after=None, since=time.time() - 30 * 24 * 3600, limit=500)
+    with patch.object(ArgusInvestigationQueue, "find", side_effect=ArgusInvestigationQueue.find) as find:
+        page = await MonitoredJobsService().queue_items(**old, limit=500)
 
-    assert run_id in {str(item["run_id"]) for item in page["items"]}
+    assert find.call_count <= 8
+    if old["since"] != 1e20:
+        assert run_id in {str(item["run_id"]) for item in page["items"]}
+
+
+async def test_a_run_queued_within_the_settle_window_waits_for_the_next_read(client_service, own_test,
+                                                                              monkeypatch):
+    since = time.time() - 1
+    await MonitoredJobsService().set_state(g.user, own_test.id, True)
+    run_id = await finalize(client_service, own_test, "failed")
+
+    monkeypatch.setattr(monitored_jobs, "QUEUE_SETTLE", timedelta(seconds=30))
+    assert await queued(since, {run_id}) == []
+    monkeypatch.setattr(monitored_jobs, "QUEUE_SETTLE", timedelta(0))
+    assert [str(item["run_id"]) for item in await queued(since, {run_id})] == [run_id]
+
+
+async def test_a_run_without_a_build_url_is_not_queued(own_test):
+    await MonitoredJobsService().set_state(g.user, own_test.id, True)
+    run = SimpleNamespace(status="failed", test_id=own_test.id, build_job_url=None)
+
+    assert await MonitoredJobsService().queue_run(run) is False
 
 
 def test_zeus_reads_the_queue(api_client):

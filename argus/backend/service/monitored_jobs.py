@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import math
 from datetime import UTC, date, datetime, timedelta
 from uuid import UUID, uuid1
 
@@ -25,7 +26,7 @@ QUEUED_STATUSES = frozenset({TestStatus.FAILED.value, TestStatus.TEST_ERROR.valu
 QUEUE_TTL_SECONDS = 7 * 24 * 3600
 QUEUE_KEEP = timedelta(seconds=QUEUE_TTL_SECONDS)
 QUEUE_DEFAULT_WINDOW = timedelta(hours=1)
-QUEUE_SETTLE = timedelta(seconds=5)
+QUEUE_SETTLE = timedelta(seconds=30)
 MAX_QUEUE_LIMIT = 500
 
 TestRows = dict[UUID, ArgusMonitoredTest]
@@ -190,7 +191,7 @@ class MonitoredJobsService:
         }
 
     async def queue_run(self, run: PluginModelBase) -> bool:
-        if run.status not in QUEUED_STATUSES or not run.test_id:
+        if run.status not in QUEUED_STATUSES or not run.test_id or not run.build_job_url:
             return False
         test = await ArgusTest.find(id=run.test_id).first()
         if not test or not test.enabled:
@@ -219,11 +220,14 @@ class MonitoredJobsService:
             raise DataValidationError(f"limit must be between 1 and {MAX_QUEUE_LIMIT}")
         now = datetime.now(UTC)
         floor = now - QUEUE_KEEP
+        if since is not None and not math.isfinite(since):
+            raise DataValidationError(f"since is not a time: {since}")
         if after:
             lower = _parse_cursor(after)
             start = datetime_from_uuid1(lower).replace(tzinfo=UTC)
         else:
-            start = datetime.fromtimestamp(since, UTC) if since is not None else now - QUEUE_DEFAULT_WINDOW
+            start = (datetime.fromtimestamp(min(max(since, floor.timestamp()), now.timestamp()), UTC)
+                     if since is not None else now - QUEUE_DEFAULT_WINDOW)
             lower = min_uuid_from_time(start.timestamp())
         if start < floor:
             start, lower = floor, min_uuid_from_time(floor.timestamp())
