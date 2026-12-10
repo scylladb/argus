@@ -3,7 +3,8 @@
 ## Overview
 
 `argus grafana` adds a local Grafana and a grafana-image-renderer next to the
-run's Prometheus container from `argus prometheus start`. The dashboards come
+run's Prometheus container from `argus prometheus start`, on a network that
+Prometheus start creates for the run. The dashboards come
 from the run itself: SCT puts the scylla-monitoring tree it ran into the
 monitor-set archive (`monitoring_data_stack_<branch>_<ver>.tar.gz`), and the
 CLI provisions its `grafana/build/ver_<ver>/` dashboards into Grafana.
@@ -37,9 +38,9 @@ flowchart LR
     end
 ```
 
-- **Prometheus** stays as `argus prometheus start` runs it. Grafana start joins it to the run network under the alias `prometheus`, with no restart.
+- **Prometheus** start creates the run network and runs Prometheus on it under the alias `prometheus`. A running container cannot join a network later on rootless Podman, whose default network mode is `pasta`. So the network lives with Prometheus, and `grafana stop` leaves it.
 - **Grafana** takes its datasource and dashboards from read-only provisioning mounts and keeps its own database inside the container. It has anonymous Admin access and publishes on loopback only.
-- **The renderer** has no published port. Only Grafana calls it.
+- **The renderer** has no published port. Only Grafana calls it. Each start gives the two a fresh random token (`GF_RENDERING_RENDERER_TOKEN`, `AUTH_TOKEN`), because Grafana refuses to start with the default one.
 - **Prometheus start** also extracts the dashboards from the monitor-set archive, which it already unpacks, into the run's data directory. They live and expire with that directory.
 
 A screenshot, from a cold start:
@@ -55,8 +56,8 @@ sequenceDiagram
     U->>C: grafana screenshot --build-id J --build-number N --dashboard D --panel P
     C->>A: runs of build J #N
     A-->>C: one run
-    C->>E: start Prometheus if missing (downloads the monitor-set)
-    C->>E: start network, renderer, Grafana if missing
+    C->>E: start network and Prometheus if missing (downloads the monitor-set)
+    C->>E: start renderer and Grafana if missing
     C->>G: GET /api/search?query=D
     C->>G: GET /api/dashboards/uid/{uid}
     C->>C: first panel whose title holds P, depth first
@@ -95,8 +96,8 @@ panel goes to stderr with its id and title.
 | No dashboard or panel matches | Fail, naming the title that missed; for a panel, list the dashboard's panel titles |
 | The renderer answers 5xx while it starts | Retry for up to 60 s, then fail with Grafana's body |
 | Grafana's `/api/health` is not 200 within 2 min | Fail with the tail of the Grafana container log, and remove the Grafana containers |
-| The run's Prometheus runs but its data dir has no dashboards (started by an older CLI) | `screenshot` fails: stop and start Prometheus again |
-| Prometheus stops (`stop`, `stop --all`, the one-hour prune) | The run's Grafana, renderer and network go with it |
+| The run's Prometheus runs but its data dir has no dashboards (started by an older CLI, so not on the run network) | Every `grafana` command fails: stop and start Prometheus again |
+| Prometheus stops (`stop`, `stop --all`, the one-hour prune), or its start fails | The run's Grafana, renderer and network go with it |
 | The run has no `end_time` | The range ends now |
 
 ## Contracts
@@ -134,11 +135,12 @@ argus prometheus start   <run>                       # unchanged otherwise
 argus prometheus stop    <run> | --all               # also removes the run's Grafana side
 ```
 
-`<t>` is RFC 3339 or epoch milliseconds. The default `-o` is
+`<t>` is Unix seconds, RFC 3339 or `YYYY-MM-DD`, the formats `argus run
+events` takes. The default `-o` is
 `./grafana-<run8>-<dashboard slug>-<panel slug>.png`, and
 `./grafana-<run8>-graph-<unix time>.png` for `graph`. An existing file is
-overwritten. In text mode the command prints the path. With `--json` it
-prints:
+overwritten. The command prints this value, as a key and value table in text
+mode:
 
 ```go
 type GrafanaImage struct {
@@ -161,8 +163,9 @@ The run's files in the cache, all owned by the user:
   grafana/dashboards/*.json
 ```
 
-Container objects: `argus-grafana-<run8>` and `argus-grender-<run8>` on the
-network `argus-mon-<run8>`. Images: `docker.io/grafana/grafana:latest` and
+Container objects: `argus-prom-<run8>` (alias `prometheus`),
+`argus-grafana-<run8>` and `argus-grender-<run8>` on the network
+`argus-mon-<run8>`. Images: `docker.io/grafana/grafana:latest` and
 `docker.io/grafana/grafana-image-renderer:latest`.
 
 ### Module API
@@ -185,6 +188,7 @@ type Dashboard struct {
 	Panels []Panel
 }
 
+func IsStackArchive(name string) bool
 func StackVersion(archiveName string) (string, error)
 func ExtractDashboards(r io.Reader, version, dest string) (int, error)
 func FindPanel(panels []Panel, title string) (match Panel, others []Panel, err error)
@@ -192,6 +196,7 @@ func FindPanel(panels []Panel, title string) (match Panel, others []Panel, err e
 type Client struct{ /* base URL, http.Client */ }
 
 func NewClient(baseURL string) *Client
+func (c *Client) Health(ctx context.Context) error
 func (c *Client) FindDashboard(ctx context.Context, title string) (Dashboard, error)
 func (c *Client) PutAdhoc(ctx context.Context, p AdhocPanel) (Dashboard, error)
 func (c *Client) Render(ctx context.Context, r RenderRequest) ([]byte, error)
@@ -213,8 +218,8 @@ type RenderRequest struct {
 |---|---|
 | The renderer image is large (~1 GB), so the first pull is slow | Pulled once per host. The docs say so, and `start` shows the engine's pull progress on stderr |
 | `latest` Grafana drops support for a panel type in old dashboards | Generated dashboards use only modern panel types. Pin a tag if a live check fails |
-| Rootless Podman or an old Docker lacks DNS on a user network | Both have it by default (netavark, Docker user networks). A failed `network connect` names the engine and stops |
-| Grafana leaves `cluster` empty, and a panel renders "No data" | `--var cluster=<name>` sets it. The live check confirms the default first |
+| Rootless Podman or an old Docker lacks DNS on a user network | Both have it by default (netavark, Docker user networks). Checked live on Docker 29 and rootless Podman 6.2 |
+| A dashboard variable picks a value that hides the data | Grafana picks the first `cluster` itself, as the live check showed. `--var <name>=<value>` sets any variable |
 | A PromQL expression in `--query` reaches Grafana as dashboard JSON | It is a JSON string field, marshalled, never templated |
 
 ## Deferred work
@@ -230,4 +235,6 @@ type RenderRequest struct {
 - A build with several runs fails instead of picking one, because parallel stages have different clusters. (spec)
 - Matching is case-insensitive, unlike SCT, because agents and people type titles from memory. (spec)
 - The Grafana side has no TTL of its own. It lives and dies with the run's Prometheus. (spec)
+- Prometheus start creates the run network, instead of Grafana start connecting a running Prometheus to it, because rootless Podman cannot connect a `pasta` container. (build)
+- Time flags take the formats of `argus run events`, so the CLI has one time syntax. (build)
 - Grafana keeps no data on the host, so its database never outlives the container and never belongs to another user. (spec)

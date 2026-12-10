@@ -367,6 +367,42 @@ argus results query scylla-master --table throughput --column ops --run-limit 20
 
 The release is a name or a UUID. `--table` matches a substring of the table name, in any case. The output groups the results by table, then by test with its `build_id`, then by run, newest run first. `--since` and `--until` filter on the start time of the run, and `--since` defaults to 30 days before `--until`, or before now. Runs marked as ignored are left out. Each test returns its 100 newest runs, and `runs_truncated` is true when it has more. `--run-limit` changes that number, up to 1000. A `--table` filter that matches more than 500 tables across the tests is an error, and `--table-limit` changes that number, up to 2000. `--column` keeps only the cells of the named columns. Columns marked as hidden are left out unless you pass `--show-hidden`. `--sut-since` and `--sut-until` filter on `sut_timestamp`, the date of the SUT build.
 
+## Look at the metrics of a run
+
+`argus prometheus` downloads the monitor-set of a run and starts Prometheus on
+its data. `argus grafana` adds Grafana and the Grafana image renderer, with
+the dashboards the run used, and renders one panel as a PNG to attach to an
+issue. Both need Docker or Podman. The dashboards come from SCT runs, whose
+monitor-set holds the monitoring stack.
+
+```bash
+argus prometheus start --run-id <uuid>          # prints the Prometheus URL
+argus grafana start --run-id <uuid>             # prints the Grafana URL to open in a browser
+argus grafana screenshot --run-id <uuid> --dashboard detailed --panel "disk usage"
+argus grafana screenshot --run-id <uuid> --dashboard overview --panel load \
+    --var cluster=my-cluster --from 2026-12-01T10:00:00Z --to 2026-12-01T12:00:00Z -o load.png
+argus grafana graph --run-id <uuid> --query 'sum(rate(scylla_transport_requests_served[1m])) by (instance)' \
+    --unit reqps --legend '{{instance}}'
+argus prometheus stop --run-id <uuid>           # removes Prometheus, Grafana and their data
+```
+
+Every command takes `--build-id <job path> --build-number <n>` in place of
+`--run-id`. A build with several runs, from parallel stages, is an error that
+lists them.
+
+`screenshot` and `graph` start whatever is not running yet. `screenshot` picks
+the first dashboard whose title contains `--dashboard`, then the first panel
+whose title contains `--panel`, both in any case and panels inside collapsed
+rows included. It lists the other matching panels on stderr. The time range is
+the run's, from its start to its end, unless `--from` or `--to` is given.
+`--var` sets a dashboard variable. `graph` draws a PromQL expression as a time
+series. The PNG goes to `-o`, or to a file named after the run and the panel in
+the current directory. The command prints the path, the panel and the range.
+
+The containers stop after one hour, at the next `argus prometheus start`.
+`argus grafana stop` removes only Grafana and keeps Prometheus. The first
+`grafana start` pulls the renderer image, about 1 GB.
+
 ---
 
 ## Storage locations

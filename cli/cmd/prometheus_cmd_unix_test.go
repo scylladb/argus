@@ -6,6 +6,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"context"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -25,29 +26,50 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// fakeEngine logs its name and arguments. It keeps one container name in
-// $FAKE_ENGINE_STATE. These variables change its answers:
+// fakeEngine logs its name and arguments. It keeps one file per container
+// in $FAKE_ENGINE_STATE/c and one per network in $FAKE_ENGINE_STATE/n, and
+// honours --filter name=<regexp> in ps and network ls. These variables
+// change its answers:
 //   - FAKE_ENGINE_RUN_FAILS: `run` fails.
-//   - FAKE_ENGINE_EXITED: the container reports exited.
+//   - FAKE_ENGINE_EXITED: the containers report exited.
 //   - FAKE_ENGINE_INSPECT_FAILS: `inspect` fails.
 //   - FAKE_ENGINE_RM_FAILS: `rm` fails.
-//   - FAKE_ENGINE_PORT: `port` prints this port.
+//   - FAKE_ENGINE_PORT: `port <name> 9090/tcp` prints this port.
+//   - FAKE_ENGINE_GRAFANA_PORT: `port <name> 3000/tcp` prints this port.
 //   - FAKE_ENGINE_ROOTLESS: `info` reports rootless Podman. Unset, `info`
 //     fails as it does on Docker.
 const fakeEngine = `#!/bin/sh
 S="$FAKE_ENGINE_STATE"
+mkdir -p "$S/c" "$S/n"
 echo "${0##*/} $@" >> "$S/log"
+list() {
+  dir=$1; shift; pat=""
+  while [ $# -gt 0 ]; do
+    [ "$1" = --filter ] && { pat=$(echo "${2#name=}" | sed 's#^\^/#^#'); shift; }
+    shift
+  done
+  ls "$dir" | grep -E -- "$pat"
+  return 0
+}
 case "$1" in
   info) [ -n "$FAKE_ENGINE_ROOTLESS" ] || { echo "can't evaluate field Host" >&2; exit 1; }
         echo true; exit 0;;
-  ps) [ -f "$S/name" ] && cat "$S/name"; exit 0;;
+  ps) shift; list "$S/c" "$@"; exit 0;;
   run) [ -n "$FAKE_ENGINE_RUN_FAILS" ] && { echo "run failed" >&2; exit 125; }
-       echo "$4" > "$S/name"; exit 0;;
-  port) echo "127.0.0.1:$FAKE_ENGINE_PORT"; exit 0;;
+       touch "$S/c/$4"; exit 0;;
+  port) case "$3" in
+          3000/tcp) echo "127.0.0.1:$FAKE_ENGINE_GRAFANA_PORT";;
+          *) echo "127.0.0.1:$FAKE_ENGINE_PORT";;
+        esac; exit 0;;
   inspect) [ -n "$FAKE_ENGINE_INSPECT_FAILS" ] && { echo "inspect failed" >&2; exit 1; }
            [ -n "$FAKE_ENGINE_EXITED" ] && echo false || echo true; exit 0;;
   rm) [ -n "$FAKE_ENGINE_RM_FAILS" ] && { echo "rm failed" >&2; exit 1; }
-      rm -f "$S/name"; exit 0;;
+      shift; for n in "$@"; do [ "$n" = -f ] || rm -f "$S/c/$n"; done; exit 0;;
+  network) case "$2" in
+             create) touch "$S/n/$3";;
+             rm) rm -f "$S/n/$3";;
+             ls) shift 2; list "$S/n" "$@";;
+           esac; exit 0;;
 esac
 exit 0
 `
@@ -59,6 +81,12 @@ const promCmdArchive = "monitor-set-1e72eebe.tar.zst"
 // the cache. It returns the command context, the fake engine's state dir and
 // the cache entry dir.
 func promCmdEnv(t *testing.T) (context.Context, string, string) {
+	t.Helper()
+	return promCmdEnvWith(t, nil)
+}
+
+// promCmdEnvWith is promCmdEnv with more files in the monitor-set archive.
+func promCmdEnvWith(t *testing.T, monitorSet map[string]string) (context.Context, string, string) {
 	t.Helper()
 	t.Cleanup(xdg.Reload)
 	cacheHome := t.TempDir()
@@ -86,7 +114,9 @@ func promCmdEnv(t *testing.T) (context.Context, string, string) {
 	inner := tarZst(t, map[string]string{
 		"20260426T074320Z-abc/01KXX1KQAPXZBAGCXV0AJVZ75R/meta.json": `{"version":1}`,
 	})
-	outer := tarZst(t, map[string]string{"monitor/prometheus_data_x.tar.zst": inner})
+	files := map[string]string{"monitor/prometheus_data_x.tar.zst": inner}
+	maps.Copy(files, monitorSet)
+	outer := tarZst(t, files)
 	require.NoError(t, os.WriteFile(filepath.Join(entry, promCmdArchive), []byte(outer), 0o644))
 
 	// Nothing listens on port 1, so a test that reaches the API fails.
@@ -117,7 +147,7 @@ func tarZst(t *testing.T, files map[string]string) string {
 func runPromCmd(t *testing.T, ctx context.Context, run *cobra.Command, runID string) (string, error) {
 	t.Helper()
 	c := &cobra.Command{RunE: run.RunE}
-	c.Flags().String("run-id", "", "")
+	addRunRefFlags(c, false)
 	c.Flags().Bool("all", false, "")
 	require.NoError(t, c.Flags().Set("run-id", runID))
 	c.SetContext(ctx)
@@ -274,4 +304,15 @@ func TestPromStart_ReportsAMissingEngine(t *testing.T) {
 	_, err := runPromCmd(t, ctx, promStartCmd, promTestRunID)
 
 	require.ErrorContains(t, err, promEngineEnv+"=argus-no-such-engine")
+}
+
+func TestPromStart_FailedRunRemovesTheRunNetwork(t *testing.T) {
+	ctx, state, _ := promCmdEnv(t)
+	t.Setenv("FAKE_ENGINE_RUN_FAILS", "1")
+
+	_, err := runPromCmd(t, ctx, promStartCmd, promTestRunID)
+
+	require.Error(t, err)
+	assert.Contains(t, engineLog(t, state), "docker network create argus-mon-1e72eebe")
+	assert.NoFileExists(t, filepath.Join(state, "n", "argus-mon-1e72eebe"))
 }
