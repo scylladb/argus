@@ -810,13 +810,13 @@ GET /api/v1/jobs/queue?after=<cursor>&since=<epoch seconds>&limit=200
 Returns `{"items": [run, ...], "cursor": "..."}`: the runs queued for
 investigation after `after`, or since `since` when there is no cursor, or in
 the last hour when there is neither. A run is queued when it is finalized
-with the status `failed`, `test_error` or `error` and its test is monitored
+with the status `failed`, `test_error`, `error` or `aborted` and its test is monitored
 and enabled. Items come oldest first, and the newest 30 seconds are left
 for the next read. The queue keeps seven days, so an older `after` or
 `since` reads from seven days ago. `limit` goes from 1 to 500. Pass the
 returned `cursor` as `after` on the next read; fewer items than `limit`
-means the reader caught up. With no item, `cursor` is where the read
-started.
+means the reader caught up, and `cursor` is then the end of the settled
+window, so the next read starts there.
 
 ```json
 {"cursor": "<timeuuid>", "queued_at": "...", "run_id": "...", "run_type": "scylla-cluster-tests",

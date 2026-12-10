@@ -69,7 +69,7 @@ summary of several jobs.
 
 ## The investigation queue
 
-When a run is finalized with the status `failed`, `test_error` or `error`,
+When a run is finalized with the status `failed`, `test_error`, `error` or `aborted`,
 and its test is monitored and enabled, Argus adds the run to the
 investigation queue. Zeus reads the queue every few seconds and starts the
 investigation without waiting for the Jenkins build to end. A run stays in
