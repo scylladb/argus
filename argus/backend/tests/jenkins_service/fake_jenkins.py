@@ -48,6 +48,13 @@ class FakeJenkinsTree:
         self._move(source, f"{destination}/{leaf}" if destination else leaf)
         return ""
 
+    def delete_job(self, name: str) -> None:
+        self._check()
+        self.calls.append(("delete", name))
+        if name not in self.items:
+            raise jenkins.NotFoundException(f"job[{name}] does not exist")
+        self.items.remove(name)
+
     def _move(self, old: str, new: str) -> None:
         if new in self.items:
             raise jenkins.JenkinsException(f"{new} already exists")

@@ -87,9 +87,11 @@ describe("JobMoveModal", () => {
         expect((screen.getByRole("button", { name: "Move" }) as HTMLButtonElement).disabled).toBe(true);
     });
 
-    it("warns about build numbers both jobs hold", async () => {
-        vi.stubGlobal("fetch", routeFetch(preview({ mode: "merge", build_number_collisions: [3, 7],
-                                                    warnings: ["2 build numbers exist in both jobs."] })));
+    it("describes a merge: the shared build numbers and the Jenkins job it deletes", async () => {
+        vi.stubGlobal("fetch", routeFetch(preview({
+            mode: "merge", build_number_collisions: [3, 7], warnings: ["2 build numbers exist in both jobs."],
+            jenkins: { action: "delete", source: TEST_INFO.test.build_system_id, target: null, note: null },
+        })));
         render(JobMoveModal, { props: { testInfo: TEST_INFO, onMoved: vi.fn(), onClose: vi.fn() } });
 
         await typeBuildId(NEW_BUILD_ID);
@@ -97,6 +99,7 @@ describe("JobMoveModal", () => {
         const shown = await screen.findByTestId("move-preview");
         expect(shown.textContent).toContain("In both jobs: #3, #7");
         expect(shown.textContent).toContain("Deleted after the merge");
+        expect(shown.textContent).toContain(`Deletes the job ${TEST_INFO.test.build_system_id} and its builds.`);
     });
 
     it("moves the job and hands the result back", async () => {

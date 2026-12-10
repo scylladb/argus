@@ -70,6 +70,8 @@
                 return `Renames the job ${jenkins.source} to ${jenkins.target}, keeping its builds.`;
             case "relocate":
                 return `Moves the job ${jenkins.source} to ${jenkins.target}, keeping its builds.`;
+            case "delete":
+                return `Deletes the job ${jenkins.source} and its builds.`;
             default:
                 return jenkins.note ?? "";
         }

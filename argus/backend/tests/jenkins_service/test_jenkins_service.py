@@ -441,3 +441,21 @@ async def test_job_exists_raises_when_jenkins_is_unreachable():
 
     with pytest.raises(JenkinsServiceError):
         await service.job_exists("rel/job")
+
+
+async def test_delete_job_removes_the_job_and_accepts_one_already_gone():
+    fake = FakeJenkinsTree({"rel", "rel/job"})
+    service = _service_with(fake)
+
+    await service.delete_job("rel/job")
+    await service.delete_job("rel/job")
+
+    assert fake.calls == [("delete", "rel/job"), ("delete", "rel/job")]
+    assert fake.items == {"rel"}
+
+
+async def test_delete_job_failure_raises_a_service_error():
+    service = _service_with(FakeJenkinsTree({"rel/job"}, error=jenkins.JenkinsException("permission denied")))
+
+    with pytest.raises(JenkinsServiceError, match="Could not delete Jenkins job rel/job"):
+        await service.delete_job("rel/job")

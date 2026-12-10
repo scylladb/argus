@@ -352,9 +352,9 @@ async def delete_test(test_id: UUID, user: User = Depends(api_current_user)):
     })
 
 
-@router.post("/test/{test_id}/move/preview", name="api.preview_test_move")
-async def preview_test_move(test_id: UUID, payload: TestMoveRequest, user: User = Depends(api_current_user)):
-    preview = await TestMoveService().preview(test_id, target_test_id=payload.targetTestId, build_id=payload.buildId)
+@router.post("/test/{test_ref:path}/move/preview", name="api.preview_test_move")
+async def preview_test_move(test_ref: str, payload: TestMoveRequest, user: User = Depends(api_current_user)):
+    preview = await TestMoveService().preview(test_ref, target_test_id=payload.targetTestId, build_id=payload.buildId)
 
     return APIResponse({
         "status": "ok",
@@ -362,9 +362,9 @@ async def preview_test_move(test_id: UUID, payload: TestMoveRequest, user: User 
     })
 
 
-@router.post("/test/{test_id}/move", name="api.move_test")
-async def move_test(test_id: UUID, payload: TestMoveRequest, user: User = Depends(api_current_user)):
-    result = await TestMoveService().move(test_id, target_test_id=payload.targetTestId, build_id=payload.buildId,
+@router.post("/test/{test_ref:path}/move", name="api.move_test")
+async def move_test(test_ref: str, payload: TestMoveRequest, user: User = Depends(api_current_user)):
+    result = await TestMoveService().move(test_ref, target_test_id=payload.targetTestId, build_id=payload.buildId,
                                           user=user)
 
     return APIResponse({

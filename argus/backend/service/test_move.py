@@ -68,7 +68,7 @@ class MoveReference(BaseModel):
 
 
 class MoveJenkins(BaseModel):
-    action: Literal["rename", "relocate", "already-moved", "skip-missing", "none"]
+    action: Literal["rename", "relocate", "delete", "already-moved", "skip-missing", "none"]
     source: str | None
     target: str | None
     note: str | None = None
@@ -149,11 +149,11 @@ class TestMoveService:
     def __init__(self) -> None:
         self.release_manager = ReleaseManagerService()
 
-    async def preview(self, test_id: UUID, target_test_id: UUID | None, build_id: str | None) -> MovePreview:
-        return (await self._plan(test_id, target_test_id, build_id)).preview
+    async def preview(self, test_ref: str, target_test_id: UUID | None, build_id: str | None) -> MovePreview:
+        return (await self._plan(test_ref, target_test_id, build_id)).preview
 
-    async def move(self, test_id: UUID, target_test_id: UUID | None, build_id: str | None, user: User) -> MoveResult:
-        plan = await self._plan(test_id, target_test_id, build_id)
+    async def move(self, test_ref: str, target_test_id: UUID | None, build_id: str | None, user: User) -> MoveResult:
+        plan = await self._plan(test_ref, target_test_id, build_id)
         if plan.preview.blockers:
             raise TestMoveError(f"Cannot move {plan.source.build_system_id}: {'; '.join(plan.preview.blockers)}")
         if plan.target:
@@ -166,13 +166,10 @@ class TestMoveService:
                     plan.source.id, result.build_id, result.mode, user.username, result.runs_moved)
         return result
 
-    async def _plan(self, test_id: UUID, target_test_id: UUID | None, build_id: str | None) -> _MovePlan:
+    async def _plan(self, test_ref: str, target_test_id: UUID | None, build_id: str | None) -> _MovePlan:
         if (target_test_id is None) == (build_id is None):
             raise DataValidationError("Give either a target test or a build id")
-        try:
-            source = await ArgusTest.get(id=test_id)
-        except DocumentNotFound as exc:
-            raise TestMoveError(f"Test {test_id} does not exist") from exc
+        source = await self._resolve_source(test_ref)
         target = await self._resolve_target(target_test_id, build_id)
         target_build_id = (target.build_system_id or "") if target else _normalize_build_id(build_id)
 
@@ -207,10 +204,7 @@ class TestMoveService:
         warnings: list[str] = []
         target_job_url = None
         if target:
-            jenkins = MoveJenkins(action="none", source=source.build_system_id, target=None,
-                                  note="No change in Jenkins")
-            warnings.append(f"The Jenkins job {source.build_system_id} stays. While it exists, the Jenkins scan "
-                            "adds it back to Argus as an empty test.")
+            jenkins = await self._jenkins_delete_plan(source.build_system_id, blockers, warnings)
         else:
             jenkins, target_job_url = await self._jenkins_plan(source.build_system_id, target_build_id, blockers)
         if collisions:
@@ -236,6 +230,17 @@ class TestMoveService:
         )
         return _MovePlan(preview=preview, source=source, target=target, build_id=target_build_id, runs=runs,
                          releases=releases, merge_rows=merge_rows, target_job_url=target_job_url)
+
+    @staticmethod
+    async def _resolve_source(test_ref: str) -> ArgusTest:
+        try:
+            lookup = {"id": UUID(test_ref)}
+        except ValueError:
+            lookup = {"build_system_id": _normalize_build_id(test_ref)}
+        try:
+            return await ArgusTest.get(**lookup)
+        except DocumentNotFound as exc:
+            raise TestMoveError(f"Test {test_ref} does not exist") from exc
 
     @staticmethod
     async def _resolve_target(target_test_id: UUID | None, build_id: str | None) -> ArgusTest | None:
@@ -283,6 +288,25 @@ class TestMoveService:
             action = "rename" if source_build_id.rpartition("/")[0] == parent else "relocate"
             note = None
         return MoveJenkins(action=action, source=source_build_id, target=target_build_id, note=note), target_url
+
+    @staticmethod
+    async def _jenkins_delete_plan(source_build_id: str | None, blockers: list[str],
+                                   warnings: list[str]) -> MoveJenkins:
+        if not source_build_id:
+            return MoveJenkins(action="skip-missing", source=None, target=None,
+                               note="The job has no Jenkins path, only Argus changes")
+        try:
+            exists = await JenkinsService().job_exists(source_build_id)
+        except JenkinsServiceError as exc:
+            blockers.append(str(exc))
+            return MoveJenkins(action="none", source=source_build_id, target=None,
+                               note="Jenkins could not be reached")
+        if not exists:
+            return MoveJenkins(action="skip-missing", source=source_build_id, target=None,
+                               note=f"No job at {source_build_id} in Jenkins, only Argus changes")
+        warnings.append(f"Deleting the Jenkins job {source_build_id} deletes its builds and their logs in Jenkins. "
+                        "Links from the moved runs to those builds stop working.")
+        return MoveJenkins(action="delete", source=source_build_id, target=None)
 
     async def _merge_rows(self, source: ArgusTest, target: ArgusTest) -> _MergeRows:
         plans = await ArgusReleasePlan.find(release_id=source.release_id).all()
@@ -382,6 +406,12 @@ class TestMoveService:
                     await SCTTestRun.index_image(run)
         if not target.plugin_name and source.plugin_name:
             await target.update(plugin_name=source.plugin_name)
+        if plan.preview.jenkins.action == "delete":
+            try:
+                await JenkinsService().delete_job(source.build_system_id)
+            except JenkinsServiceError as exc:
+                message = f"{exc}. The runs and references moved: run the move again to finish it"
+                raise TestMoveError(message) from exc
         await self.release_manager.delete_test(source.id)
         return MoveResult(mode="merge", test_id=target.id, build_id=plan.build_id, runs_moved=len(moved))
 

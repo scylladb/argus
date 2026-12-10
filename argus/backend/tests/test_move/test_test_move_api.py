@@ -33,6 +33,11 @@ class FailingRenameJenkins(FakeJenkinsTree):
         raise jenkins.JenkinsException("permission denied")
 
 
+class FailingDeleteJenkins(FakeJenkinsTree):
+    def delete_job(self, name):
+        raise jenkins.JenkinsException("permission denied")
+
+
 def _unique(prefix: str) -> str:
     return f"{prefix}_{time.time_ns()}"
 
@@ -64,7 +69,7 @@ async def editable(release_manager_service, api_client):
     return await _make_release(release_manager_service, api_client)
 
 
-@pytest.fixture
+@pytest.fixture(autouse=True)
 def fake_jenkins(monkeypatch):
     fake = FakeJenkinsTree()
 
@@ -191,10 +196,12 @@ def _view(api_client, view_id):
     return _ok(api_client.get(f"{API_PREFIX}/views/get?viewId={view_id}"))
 
 
-async def test_preview_of_a_merge_lists_runs_references_and_collisions(api_client, release_manager_service, editable):
+async def test_preview_of_a_merge_lists_runs_references_and_collisions(api_client, release_manager_service, editable,
+                                                                       fake_jenkins):
     release, group = editable
     source = await _make_test(release_manager_service, release, group)
     target = await _make_test(release_manager_service, release, group)
+    _register_jobs(fake_jenkins, source.build_system_id)
     source_runs = [_submit_sct_run(api_client, source, n) for n in (1, 2)]
     _submit_sct_run(api_client, target, 1)
     _post_comment(api_client, source, source_runs[0])
@@ -206,8 +213,8 @@ async def test_preview_of_a_merge_lists_runs_references_and_collisions(api_clien
     assert preview["target"]["id"] == str(target.id)
     assert {run["id"] for run in preview["runs"]} == set(source_runs)
     assert preview["build_number_collisions"] == [1]
-    assert preview["jenkins"]["action"] == "none"
-    assert any("Jenkins scan" in warning for warning in preview["warnings"])
+    assert preview["jenkins"] == {"action": "delete", "source": source.build_system_id, "target": None, "note": None}
+    assert any("deletes its builds" in warning for warning in preview["warnings"])
     references = _references(preview)
     assert references["cost rollups"]["count"] == 2
     assert references["run comments"]["count"] == 1
@@ -223,13 +230,34 @@ async def test_a_typed_build_id_of_an_existing_job_resolves_to_a_merge(api_clien
 
     assert preview["mode"] == "merge"
     assert preview["target"]["id"] == str(target.id)
+    assert preview["jenkins"]["action"] == "skip-missing"
 
 
-async def test_merge_moves_runs_and_references_and_deletes_the_source(api_client, release_manager_service,
-                                                                      client_service, editable):
+async def test_the_moved_job_can_be_addressed_by_its_build_id(api_client, release_manager_service, editable):
     release, group = editable
     source = await _make_test(release_manager_service, release, group)
     target = await _make_test(release_manager_service, release, group)
+    run_id = _submit_sct_run(api_client, source)
+    path = f"{API_PREFIX}/test/{source.build_system_id}/move"
+    body = {"buildId": target.build_system_id}
+
+    preview = _ok(client_post(api_client, f"{path}/preview", body))
+    result = _ok(client_post(api_client, path, body))
+
+    assert preview["source"]["id"] == str(source.id)
+    assert result["test_id"] == str(target.id)
+    assert set(_runs(api_client, target.id)) == {run_id}
+    missing = client_post(api_client, f"{API_PREFIX}/test/{group.build_system_id}/nothing/move/preview", body).json()
+    assert missing["status"] == "error"
+    assert "does not exist" in missing["response"]["message"]
+
+
+async def test_merge_moves_runs_and_references_and_deletes_the_source(api_client, release_manager_service,
+                                                                      client_service, editable, fake_jenkins):
+    release, group = editable
+    source = await _make_test(release_manager_service, release, group)
+    target = await _make_test(release_manager_service, release, group)
+    _register_jobs(fake_jenkins, source.build_system_id, target.build_system_id)
     source_runs = [_submit_sct_run(api_client, source, n) for n in (1, 2)]
     target_run = _submit_sct_run(api_client, target, 1)
     _post_comment(api_client, source, source_runs[0])
@@ -247,6 +275,8 @@ async def test_merge_moves_runs_and_references_and_deletes_the_source(api_client
     assert result["response"] == {"mode": "merge", "test_id": str(target.id), "build_id": target.build_system_id,
                                   "runs_moved": 2}
     assert _test_details(api_client, source.id)["status"] == "error"
+    assert fake_jenkins.calls == [("delete", source.build_system_id)]
+    assert target.build_system_id in fake_jenkins.items
     runs = _runs(api_client, target.id)
     assert set(runs) == {*source_runs, target_run}
     assert {runs[run_id]["test_id"] for run_id in source_runs} == {str(target.id)}
@@ -324,6 +354,39 @@ async def test_merge_of_generic_jobs_moves_their_pytest_results(api_client, rele
     assert set(_runs(api_client, target.id)) == {run_id}
     results = _ok(api_client.get(f"{API_PREFIX}/run/{run_id}/pytest/results"))
     assert [row["test_id"] for row in results] == [str(target.id)]
+
+
+async def test_a_failed_jenkins_delete_keeps_the_source_until_the_move_runs_again(
+        api_client, release_manager_service, editable, monkeypatch):
+    release, group = editable
+    source = await _make_test(release_manager_service, release, group)
+    target = await _make_test(release_manager_service, release, group)
+    run_id = _submit_sct_run(api_client, source)
+    failing = FailingDeleteJenkins()
+    _register_jobs(failing, source.build_system_id)
+
+    def factory():
+        service = object.__new__(JenkinsService)
+        service._jenkins = failing
+        return service
+
+    monkeypatch.setattr("argus.backend.service.test_move.JenkinsService", factory)
+
+    failed = _move(api_client, source, targetTestId=str(target.id))
+
+    assert failed["status"] == "error"
+    assert "run the move again" in failed["response"]["message"]
+    assert _test_details(api_client, source.id)["status"] == "ok"
+    assert set(_runs(api_client, target.id)) == {run_id}
+
+    failing.items.discard(source.build_system_id)
+    preview = _preview(api_client, source, targetTestId=str(target.id))
+    result = _move(api_client, source, targetTestId=str(target.id))
+
+    assert preview["runs"] == []
+    assert preview["jenkins"]["action"] == "skip-missing"
+    assert result["status"] == "ok", result
+    assert _test_details(api_client, source.id)["status"] == "error"
 
 
 @pytest.mark.parametrize("plugin_name,submit", [(SCT, _submit_sct_run), ("generic", _submit_generic_run)])
@@ -434,7 +497,7 @@ async def test_a_partial_rename_finishes_when_the_move_runs_again(api_client, re
     run_ids = [_submit_sct_run(api_client, source, n) for n in (1, 2, 3)]
     new_build_id = f"{group.build_system_id}/renamed_{uuid4().hex[:8]}"
     service = test_move.TestMoveService()
-    plan = await service._plan(source.id, None, new_build_id)
+    plan = await service._plan(str(source.id), None, new_build_id)
     plan.runs = plan.runs[:1]
     await service._move_runs(plan, {}, None)
 

@@ -395,6 +395,14 @@ class JenkinsService:
         except (jenkins.JenkinsException, requests.RequestException) as exc:
             raise JenkinsServiceError(f"Could not move Jenkins job {old_name} to {new_name}: {exc}") from exc
 
+    async def delete_job(self, name: str) -> None:
+        try:
+            await asyncio.to_thread(self._jenkins.delete_job, name)
+        except jenkins.NotFoundException:
+            return
+        except (jenkins.JenkinsException, requests.RequestException) as exc:
+            raise JenkinsServiceError(f"Could not delete Jenkins job {name}: {exc}") from exc
+
     async def clone_build_job(self, build_id: str, params: dict[str, str], requested_by: User | None = None):
         queue_item = await self.build_job(build_id=build_id, params=params, requested_by=requested_by)
         return {
