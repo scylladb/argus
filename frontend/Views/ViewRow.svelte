@@ -5,7 +5,7 @@
     import User from "../Profile/User.svelte";
     import { userList } from "../Stores/UserlistSubscriber";
     import type { View } from "./Views.svelte";
-    import { faDashboard, faHeart } from "@fortawesome/free-solid-svg-icons";
+    import { faArchive, faDashboard, faHeart, faUndo } from "@fortawesome/free-solid-svg-icons";
     import { faHeart as faHeartEmpty } from "@fortawesome/free-regular-svg-icons";
     import { onDestroy } from "svelte";
 
@@ -16,6 +16,8 @@
         isFavorite: (view: View) => boolean,
         filterString: string,
         shouldHighlight: string | null,
+        canArchive: boolean,
+        setArchived: (view: View, archived: boolean) => void,
     }
 
     let users = $state({});
@@ -25,7 +27,7 @@
         users = value;
     });
 
-    let { view, filterString, toggleFavorite, isFavorite, shouldHighlight }: Props = $props();
+    let { view, filterString, toggleFavorite, isFavorite, shouldHighlight, canArchive, setArchived }: Props = $props();
 
     const shouldHide = function(): boolean {
         const term = `${view.display_name}${view.name}${view.description}`;
@@ -54,6 +56,9 @@
         <div class="border-bottom px-2 py-1 fs-4 d-flex align-items-center bg-light-two">
             <div>{view.display_name || view.name}</div>
             <button title="Favorite" aria-label="Favorite" aria-pressed={isFavorite(view)} class="ms-auto btn btn-danger" onclick={() => toggleFavorite(view)}><Fa icon={isFavorite(view) ? faHeart : faHeartEmpty} /></button>
+            {#if canArchive}
+                <button title={view.archived ? "Unarchive" : "Archive"} aria-label={view.archived ? "Unarchive" : "Archive"} class="ms-2 btn btn-secondary" onclick={() => setArchived(view, !view.archived)}><Fa icon={view.archived ? faUndo : faArchive} /></button>
+            {/if}
             <div class="ms-2"><a href="/view/{view.name}" class="btn btn-primary"><Fa icon={faDashboard}/> View Dashboard</a></div>
         </div>
         <div class="p-2 d-flex align-items-center">

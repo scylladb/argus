@@ -39,6 +39,7 @@ const RESPONSES: Record<string, unknown> = {
         { type: "test", id: "t4", name: "test-four" },
     ],
     "/api/v1/release/r1/versions": [],
+    "/api/v1/planning/search": { hits: [] },
     "/api/v1/planning/plan/update": {},
     "/api/v1/planning/plan/create": {},
 };
@@ -141,5 +142,45 @@ describe("ReleasePlanCreator labels", () => {
 
         expect(screen.queryByLabelText("New label for test-two")).toBeNull();
         expect(screen.getByLabelText("New label for test-one")).toBeTruthy();
+    });
+});
+
+describe("ReleasePlanCreator view picker", () => {
+    const VIEWS = [
+        { id: "v1", name: "active-view", display_name: "Active view", archived: false },
+        { id: "v2", name: "old-view", display_name: "Old view", archived: true },
+        { id: "v3", name: "legacy-view", display_name: "Legacy view", archived: null },
+    ];
+
+    const openViewPicker = async () => {
+        const picker = screen.getByText("Existing view").nextElementSibling as HTMLElement;
+        await fireEvent.pointerUp(picker.querySelector(".svelte-select") as HTMLElement);
+        return picker;
+    };
+
+    beforeEach(() => {
+        RESPONSES["/api/v1/views/all"] = VIEWS;
+        Element.prototype.scrollIntoView = vi.fn();
+    });
+
+    afterEach(() => {
+        RESPONSES["/api/v1/views/all"] = [];
+    });
+
+    it("leaves archived views out", async () => {
+        render(ReleasePlanCreator, { props: { release: RELEASE, mode: "create" } });
+        await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith("/api/v1/views/all"));
+
+        const picker = await openViewPicker();
+
+        await waitFor(() => expect(picker.textContent).toContain("Active view"));
+        expect(picker.textContent).toContain("Legacy view");
+        expect(picker.textContent).not.toContain("Old view");
+    });
+
+    it("keeps the plan's own view when it is archived", async () => {
+        render(ReleasePlanCreator, { props: { release: RELEASE, mode: "edit", plan: { ...plan(), view_id: "v2" } } });
+
+        await waitFor(() => expect(screen.getByText("Existing view").nextElementSibling?.textContent).toContain("Old view"));
     });
 });

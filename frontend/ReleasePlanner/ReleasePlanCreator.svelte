@@ -351,7 +351,7 @@
             if (json.status != "ok") {
                 throw json;
             }
-            views = json.response;
+            views = json.response.filter(v => !v.archived || v.id == plan.view_id);
             return views;
 
         } catch (error) {

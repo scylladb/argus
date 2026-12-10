@@ -158,7 +158,12 @@
 
 <div class="rounded bg-white m-2 shadow-sm p-2">
     <div>
-        <h4>{view.display_name || view.name}</h4>
+        <h4>
+            {view.display_name || view.name}
+            {#if view.archived}
+                <span class="badge text-bg-secondary fs-6 align-middle">Archived</span>
+            {/if}
+        </h4>
         {#if !embedded && view.plan_id}
             <a href="/plan/{view.plan_id}" class="link-secondary link"><Fa icon={faLink}/>Plan</a>
         {/if}
