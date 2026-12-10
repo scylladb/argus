@@ -153,6 +153,7 @@ whether it comes from the group.
 | Finalize of a run that passed, or of a test that is not monitored or not enabled | Nothing is queued |
 | The queue write fails | Logged; the finalize answers as before |
 | A queue read gives no `after` and no `since` | The last hour |
+| A row queued in the last five seconds | Left for the next read, so a row that a slower worker writes with an earlier time UUID is not skipped |
 | `after` or `since` older than seven days | Read from seven days ago |
 | `after` is not a time UUID, or `limit` is outside 1..500 | `DataValidationError` |
 | A non-admin calls an admin route | 403, as every admin route does |
@@ -340,6 +341,9 @@ delete paths.
 - A run is queued at finalize, when its status is final and its cluster
   logs are uploaded. Queueing on the first log upload would also queue the
   runs that pass. (review)
+- A read stops five seconds before now. Four workers write the queue, and
+  a row can land after a row with a later time UUID; the delay keeps the
+  cursor from passing it. (build)
 - The queue is partitioned by day and expires after seven days, so a read
   after a cursor costs a few partitions and the table needs no
   cleanup. (review)

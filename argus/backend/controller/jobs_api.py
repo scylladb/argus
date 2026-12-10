@@ -26,6 +26,13 @@ async def monitored_jobs(request: Request, user: User = Depends(api_current_user
     return APIResponse({"status": "ok", "response": {"items": items}})
 
 
+@router.get("/queue", name="api.jobs_api.investigation_queue")
+async def investigation_queue(after: str | None = None, since: float | None = None, limit: int = 200,
+                              user: User = Depends(api_current_user)):
+    queue = await MonitoredJobsService().queue_items(after, since, limit)
+    return APIResponse({"status": "ok", "response": queue})
+
+
 @router.get("/by-build/{build_id:path}", name="api.jobs_api.job_by_build")
 async def job_by_build(request: Request, build_id: str, user: User = Depends(api_current_user)):
     item = await MonitoredJobsService(str(request.base_url)).by_build(build_id)

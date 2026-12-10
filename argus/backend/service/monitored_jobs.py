@@ -1,22 +1,32 @@
 import asyncio
 import logging
-from uuid import UUID
+from datetime import UTC, date, datetime, timedelta
+from uuid import UUID, uuid1
 
+from cassandra.util import datetime_from_uuid1, min_uuid_from_time
 from coodie.exceptions import DocumentNotFound
 
 from argus.backend.error_handlers import APIException, DataValidationError
-from argus.backend.models.monitored import ArgusMonitoredGroup, ArgusMonitoredTest
+from argus.backend.models.monitored import ArgusInvestigationQueue, ArgusMonitoredGroup, ArgusMonitoredTest
 from argus.backend.models.plan import ArgusReleasePlan
 from argus.backend.models.web import ArgusGroup, ArgusRelease, ArgusTest, ArgusUserView, User
+from argus.backend.plugins.core import PluginModelBase
 from argus.backend.plugins.loader import AVAILABLE_PLUGINS
 from argus.backend.util.common import chunk
 from argus.backend.util.config import Config
+from argus.common.enums import TestStatus
 
 LOGGER = logging.getLogger(__name__)
 
 MAX_SUMMARY_BUILD_IDS = 100
 MAX_SUMMARY_RUNS = 20
 RUN_COLUMNS = ("build_id", "start_time", "id", "build_number", "status", "investigation_status", "end_time")
+QUEUED_STATUSES = frozenset({TestStatus.FAILED.value, TestStatus.TEST_ERROR.value, TestStatus.ERROR.value})
+QUEUE_TTL_SECONDS = 7 * 24 * 3600
+QUEUE_KEEP = timedelta(seconds=QUEUE_TTL_SECONDS)
+QUEUE_DEFAULT_WINDOW = timedelta(hours=1)
+QUEUE_SETTLE = timedelta(seconds=5)
+MAX_QUEUE_LIMIT = 500
 
 TestRows = dict[UUID, ArgusMonitoredTest]
 GroupRows = dict[UUID, ArgusMonitoredGroup]
@@ -24,6 +34,20 @@ GroupRows = dict[UUID, ArgusMonitoredGroup]
 
 class MonitoredJobsException(APIException):
     pass
+
+
+def _queue_day(moment: datetime | date) -> str:
+    return moment.strftime("%Y-%m-%d")
+
+
+def _parse_cursor(after: str) -> UUID:
+    try:
+        cursor = UUID(after)
+    except ValueError as exc:
+        raise DataValidationError(f"after is not a UUID: {after}") from exc
+    if cursor.version != 1:
+        raise DataValidationError(f"after is not a time UUID: {after}")
+    return cursor
 
 
 async def _find_in(model, column: str, ids: list[UUID], filtering: bool = False) -> list:
@@ -163,6 +187,71 @@ class MonitoredJobsService:
         return {
             "jobs": items,
             "missing": [build_id for build_id, test in zip(build_ids, found) if not test],
+        }
+
+    async def queue_run(self, run: PluginModelBase) -> bool:
+        if run.status not in QUEUED_STATUSES or not run.test_id:
+            return False
+        test = await ArgusTest.find(id=run.test_id).first()
+        if not test or not test.enabled:
+            return False
+        row, group_row = await asyncio.gather(ArgusMonitoredTest.find(test_id=test.id).first(),
+                                              ArgusMonitoredGroup.find(group_id=test.group_id).first())
+        if not _status(row, group_row)["monitored"]:
+            return False
+        queued_at = uuid1()
+        await ArgusInvestigationQueue(
+            day=_queue_day(datetime_from_uuid1(queued_at)),
+            queued_at=queued_at,
+            run_id=run.id,
+            run_type=run._plugin_name,
+            test_id=test.id,
+            build_id=run.build_id,
+            build_url=run.build_job_url,
+            build_number=run.build_number,
+            status=run.status,
+            end_time=run.end_time,
+        ).save(ttl=QUEUE_TTL_SECONDS)
+        return True
+
+    async def queue_items(self, after: str | None, since: float | None, limit: int) -> dict:
+        if not 1 <= limit <= MAX_QUEUE_LIMIT:
+            raise DataValidationError(f"limit must be between 1 and {MAX_QUEUE_LIMIT}")
+        now = datetime.now(UTC)
+        floor = now - QUEUE_KEEP
+        if after:
+            lower = _parse_cursor(after)
+            start = datetime_from_uuid1(lower).replace(tzinfo=UTC)
+        else:
+            start = datetime.fromtimestamp(since, UTC) if since is not None else now - QUEUE_DEFAULT_WINDOW
+            lower = min_uuid_from_time(start.timestamp())
+        if start < floor:
+            start, lower = floor, min_uuid_from_time(floor.timestamp())
+        upper = min_uuid_from_time((now - QUEUE_SETTLE).timestamp())
+        rows = []
+        day = start.date()
+        while day <= now.date() and len(rows) < limit:
+            rows += await (ArgusInvestigationQueue.find(day=_queue_day(day), queued_at__gt=lower, queued_at__lt=upper)
+                           .limit(limit - len(rows)).all())
+            day += timedelta(days=1)
+        return {
+            "items": [self._queue_item(row) for row in rows],
+            "cursor": rows[-1].queued_at if rows else lower,
+        }
+
+    @staticmethod
+    def _queue_item(row: ArgusInvestigationQueue) -> dict:
+        return {
+            "cursor": row.queued_at,
+            "queued_at": datetime_from_uuid1(row.queued_at).replace(tzinfo=UTC),
+            "run_id": row.run_id,
+            "run_type": row.run_type,
+            "test_id": row.test_id,
+            "build_id": row.build_id,
+            "build_url": row.build_url,
+            "build_number": row.build_number,
+            "status": row.status,
+            "end_time": row.end_time,
         }
 
     async def _switch(self, user: User | None, test: ArgusTest, on: bool, source: str,

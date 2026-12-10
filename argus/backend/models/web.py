@@ -10,7 +10,7 @@ from coodie.exceptions import DocumentNotFound
 
 from argus.backend.models.github_issue import GithubIssue, IssueAssignee, IssueLabel, IssueLink
 from argus.backend.models.jira import JiraIssue
-from argus.backend.models.monitored import ArgusMonitoredGroup, ArgusMonitoredTest
+from argus.backend.models.monitored import ArgusInvestigationQueue, ArgusMonitoredGroup, ArgusMonitoredTest
 from argus.backend.models.plan import ArgusReleasePlan
 from argus.backend.models.pytest import PytestResultTable, PytestResultTableOld, PytestUserField
 from argus.backend.models.chat import CHAT_MODELS
@@ -473,6 +473,7 @@ USED_MODELS: list[type[Document]] = [
     ArgusReleasePlan,
     ArgusMonitoredTest,
     ArgusMonitoredGroup,
+    ArgusInvestigationQueue,
     GithubIssue,
     IssueLink,
     JiraIssue,
