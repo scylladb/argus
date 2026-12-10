@@ -87,6 +87,7 @@ export interface ViewItem {
     type: "test" | "group" | "release";
     name: string;
     pretty_name?: string | null;
+    display_name?: string | null;
     group?: string | null;
     release?: string | null;
 }
