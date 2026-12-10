@@ -44,9 +44,10 @@
     import ViewRow from "./ViewRow.svelte";
     import { faPlus } from "@fortawesome/free-solid-svg-icons";
     import ModalWindow from "../Common/ModalWindow.svelte";
-    import ViewsManager from "../AdminPanel/ViewsManager.svelte";
+    import ViewEditor from "../AdminPanel/ViewEditor.svelte";
     import { sendMessage } from "../Stores/AlertStore";
     import type { APIError } from "../TestRun/TestRun.svelte";
+    import { fetchViewForEdit, type ResolvedView } from "./viewEditing";
 
 
     interface Props {
@@ -65,7 +66,7 @@
     let userFavoriteStore = $state(loadUserPref<UserFavorites>(FAVORITES_KEY) || []);
     let currentTab = $state(loadUserPref<Tab>(CURRENT_TAB_KEY) ?? Tab.Automatic);
     let filterString = $state("");
-    let creatingView = $state(false);
+    let editorState: { mode: "create" } | { mode: "edit", view: ResolvedView } | null = $state(null);
     let shouldHighlight: string | null = $state(null);
 
     const filterViews = function(views: View[], filter: (v: View) => boolean) {
@@ -90,8 +91,33 @@
         saveUserPref(CURRENT_TAB_KEY, currentTab);
     }
 
-    const onViewCreate = async function(view: View) {
-        creatingView = false;
+    const reportError = function(e: unknown, action: string, source: string) {
+        if ((e as APIError)?.status === "error") {
+            sendMessage(
+                "error",
+                `API Error when ${action}.\nMessage: ${(e as APIError).response.arguments[0]}`,
+                source
+            );
+        } else {
+            sendMessage(
+                "error",
+                `A backend error occurred when ${action}`,
+                source
+            );
+            console.log(e);
+        }
+    }
+
+    const onEdit = async function(view: View) {
+        try {
+            editorState = { mode: "edit", view: await fetchViewForEdit(view.id) };
+        } catch (e) {
+            reportError(e, "fetching the view", "Views::onEdit");
+        }
+    }
+
+    const onViewSaved = async function(view: { id: string }, created: boolean) {
+        editorState = null;
         try {
             const response = await fetch("/api/v1/views/all");
 
@@ -105,22 +131,9 @@
             setTimeout(() => {
                 shouldHighlight = null;
             }, 5 * 1000);
-            currentTab = Tab.User;
+            if (created) currentTab = Tab.User;
         } catch (e) {
-            if ((e as APIError)?.status === "error") {
-                sendMessage(
-                    "error",
-                    `API Error when fetching views.\nMessage: ${(e as APIError).response.arguments[0]}`,
-                    "Views::onViewCreate"
-                );
-            } else {
-                sendMessage(
-                    "error",
-                    "A backend error occurred during view fetch",
-                    "Views::onViewCreate"
-                );
-                console.log(e);
-            }
+            reportError(e, "fetching views", "Views::onViewSaved");
         }
     }
 
@@ -139,13 +152,20 @@
 
 </script>
 
-{#if creatingView}
-<ModalWindow dismissible={false} on:modalClose={() => creatingView = false}>
+{#if editorState}
+{@const editedView = editorState.mode == "edit" ? editorState.view : undefined}
+<ModalWindow dismissible={false} on:modalClose={() => editorState = null}>
     {#snippet title()}
-            <div>Creating new View</div>
-        {/snippet}
+        <div>{editedView ? `Editing ${editedView.display_name || editedView.name}` : "Creating new View"}</div>
+    {/snippet}
     {#snippet body()}
-        <ViewsManager enableManager={false} createCallback={onViewCreate} />
+        {#key editedView?.id}
+            <ViewEditor
+                view={editedView}
+                onSaved={(saved) => onViewSaved(saved, !editedView)}
+                onCancel={() => editorState = null}
+            />
+        {/key}
     {/snippet}
 </ModalWindow>
 {/if}
@@ -158,7 +178,7 @@
                 <button class:active={currentTab == Tab.User} class="btn btn-primary" onclick={() => onTabChange(Tab.User)}>User-Generated</button>
                 <button class:active={currentTab == Tab.Favorite} class="btn btn-primary" onclick={() => onTabChange(Tab.Favorite)}>Favorite</button>
             </div>
-            <button class="ms-auto me-2 btn btn-success" onclick={() => creatingView = true}><Fa icon={faPlus}/> New View</button>
+            <button class="ms-auto me-2 btn btn-success" onclick={() => editorState = { mode: "create" }}><Fa icon={faPlus}/> New View</button>
         </div>
         <div class="p-2 rounded-bottom bg-light-one">
             <div class="p-2 rounded bg-white mb-2">
@@ -166,7 +186,7 @@
             </div>
             <div class:d-none={currentTab != Tab.Automatic}>
                 {#each sortViews(filterViews(views, (v) => (v.description || "").toLowerCase().includes("automatic view")), "display_name") as view}
-                    <ViewRow {shouldHighlight} {view} {toggleFavorite} {isFavorite} {filterString}/>
+                    <ViewRow {shouldHighlight} {view} {toggleFavorite} {isFavorite} {filterString} {onEdit}/>
                 {:else}
                     <div class="p-4 text-center text-muted">
                         No automatic views.
@@ -175,7 +195,7 @@
             </div>
             <div class:d-none={currentTab != Tab.User}>
                 {#each sortViews(filterViews(views, (v) => !(v.description || "").toLowerCase().includes("automatic view")), "display_name") as view}
-                    <ViewRow {shouldHighlight} {view} {toggleFavorite} {isFavorite} {filterString}/>
+                    <ViewRow {shouldHighlight} {view} {toggleFavorite} {isFavorite} {filterString} {onEdit}/>
                 {:else}
                     <div class="p-4 text-center text-muted">
                         No user-generated views.
@@ -184,7 +204,7 @@
             </div>
             <div class:d-none={currentTab != Tab.Favorite}>
                 {#each sortViews(filterViews(views, (v) => isFavorite(v)), "display_name") as view}
-                    <ViewRow {shouldHighlight} {view} {toggleFavorite} {isFavorite} {filterString}/>
+                    <ViewRow {shouldHighlight} {view} {toggleFavorite} {isFavorite} {filterString} {onEdit}/>
                 {:else}
                     <div class="p-4 text-center text-muted">
                         No favorite views.

@@ -6,6 +6,7 @@ import uuid
 import pytest
 from argus.backend.tests.conftest import g
 
+from argus.backend.models.web import User, UserRoles
 from argus.backend.service.views import UserViewException, UserViewService
 
 
@@ -193,6 +194,34 @@ def test_delete_view_unknown_id_errors(api_client):
     res = api_client.post("/api/v1/views/delete", json={"viewId": str(uuid.uuid4())}).json()
     assert res["status"] == "error"
     assert res["response"]["exception"] == "DocumentNotFound"
+
+
+async def test_plain_user_cannot_change_a_view_of_another_user(api_client, view_name):
+    view_id = uuid.UUID(_create_view(api_client, view_name)["response"]["id"])
+    plain_user = User(
+        id=uuid.uuid4(),
+        username=f"viewuser_{uuid.uuid4().hex[:8]}",
+        full_name="Plain Viewer",
+        email=f"viewuser_{uuid.uuid4().hex[:8]}@scylladb.com",
+        password="pw",
+        roles=[UserRoles.User.value], registration_date=datetime.now(UTC),
+    )
+    update_data = {
+        "name": view_name,
+        "description": "hijacked",
+        "display_name": "Hijacked",
+        "items": [],
+        "widget_settings": "[]",
+    }
+    service = UserViewService()
+
+    with pytest.raises(UserViewException, match="other users' views"):
+        await service.update_view(view_id, update_data, user=plain_user)
+    with pytest.raises(UserViewException, match="other users' views"):
+        await service.delete_view(view_id, user=plain_user)
+
+    view = await service.get_view(view_id)
+    assert view.display_name != "Hijacked"
 
 
 def test_search_no_query(api_client):
