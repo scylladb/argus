@@ -125,6 +125,38 @@ def test_all_views_no_filter(api_client, view_name):
     assert any(v["id"] == view_id for v in listing)
 
 
+async def test_entity_names_resolve_a_group_and_its_release(api_client, view_name, release_manager_service):
+    suffix = time.time_ns()
+    release = await release_manager_service.create_release(f"names_rel_{suffix}", f"Names Release {suffix}", False)
+    group = await release_manager_service.create_group(
+        f"names_grp_{suffix}", f"Names Group {suffix}", build_system_id=release.name, release_id=release.id
+    )
+    _create_view(api_client, view_name, items=[f"group:{group.id}"])
+
+    res = api_client.get("/api/v1/views/entity_names").json()
+
+    assert res["status"] == "ok"
+    assert res["response"]["groups"][str(group.id)] == {
+        "name": group.name,
+        "pretty_name": group.pretty_name,
+        "release_id": str(release.id),
+    }
+    assert res["response"]["releases"][str(release.id)] == {
+        "name": release.name,
+        "pretty_name": release.pretty_name,
+    }
+
+
+async def test_entity_names_resolve_a_release_of_the_view(api_client, view_name, release_manager_service):
+    suffix = time.time_ns()
+    release = await release_manager_service.create_release(f"names_only_{suffix}", f"Only Release {suffix}", False)
+    _create_view(api_client, view_name, items=[f"release:{release.id}"])
+
+    names = api_client.get("/api/v1/views/entity_names").json()["response"]
+
+    assert names["releases"][str(release.id)]["pretty_name"] == f"Only Release {suffix}"
+
+
 def test_update_view_success(api_client, view_name, fake_test):
     created = _create_view(api_client, view_name)
     view_id = created["response"]["id"]

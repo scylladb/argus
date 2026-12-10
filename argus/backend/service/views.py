@@ -158,6 +158,28 @@ class UserViewService:
             return list(await ArgusUserView.find(user_id=user.id).all())
         return list(await ArgusUserView.find().all())
 
+    async def get_view_entity_names(self, views: list[ArgusUserView]) -> dict[str, dict[str, dict]]:
+        group_ids = {group_id for view in views for group_id in view.group_ids}
+        group_batches = await asyncio.gather(*(ArgusGroup.find(id__in=batch).all() for batch in chunk(list(group_ids))))
+        groups = [group for batch in group_batches for group in batch]
+
+        release_ids = {release_id for view in views for release_id in view.release_ids}
+        release_ids.update(group.release_id for group in groups)
+        release_batches = await asyncio.gather(
+            *(ArgusRelease.find(id__in=batch).all() for batch in chunk(list(release_ids)))
+        )
+        return {
+            "releases": {
+                str(release.id): {"name": release.name, "pretty_name": release.pretty_name}
+                for batch in release_batches
+                for release in batch
+            },
+            "groups": {
+                str(group.id): {"name": group.name, "pretty_name": group.pretty_name, "release_id": group.release_id}
+                for group in groups
+            },
+        }
+
     async def resolve_view_tests(self, view_id: UUID) -> list[ArgusTest]:
         try:
             view = await ArgusUserView.get(id=view_id)

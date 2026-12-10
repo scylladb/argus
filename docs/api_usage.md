@@ -733,6 +733,34 @@ Both summary routes carry `findings`: the finding memories of the release,
 and for a view also the view's own, as `GET /api/v1/chat/.../memories` returns
 them.
 
+## View entity names
+
+```http
+GET /api/v1/views/entity_names
+```
+
+Returns the names of every release and group that a view references, either
+in its `release_ids` and `group_ids` or as the release of one of its groups.
+The `/views` page searches views by these names.
+
+```json
+{
+  "status": "ok",
+  "response": {
+    "releases": {
+      "3b8a2a52-0c1e-4b49-a1d4-0c2f8e5c7d10": {"name": "2025.1", "pretty_name": "ScyllaDB 2025.1"}
+    },
+    "groups": {
+      "9c7d1e22-5f4b-4d3a-8e6f-2a1b0c9d8e7f": {
+        "name": "longevity",
+        "pretty_name": "Longevity",
+        "release_id": "3b8a2a52-0c1e-4b49-a1d4-0c2f8e5c7d10"
+      }
+    }
+  }
+}
+```
+
 ## SCT event search
 
 ```http

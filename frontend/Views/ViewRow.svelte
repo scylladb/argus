@@ -14,7 +14,6 @@
         view: View,
         toggleFavorite: (view: View) => void,
         isFavorite: (view: View) => boolean,
-        filterString: string,
         shouldHighlight: string | null,
     }
 
@@ -25,12 +24,7 @@
         users = value;
     });
 
-    let { view, filterString, toggleFavorite, isFavorite, shouldHighlight }: Props = $props();
-
-    const shouldHide = function(): boolean {
-        const term = `${view.display_name}${view.name}${view.description}`;
-        return filterString ? !term.toLowerCase().includes(filterString.toLowerCase()) : false;
-    }
+    let { view, toggleFavorite, isFavorite, shouldHighlight }: Props = $props();
 
     $effect(() => {
         if (shouldHighlight == view.id) {
@@ -49,7 +43,7 @@
 
 </script>
 
-<div bind:this={domNode}  class:highlight={shouldHighlight == view.id} class:d-none={shouldHide()}>
+<div bind:this={domNode}  class:highlight={shouldHighlight == view.id}>
     <div class="mb-2 rounded bg-white shadow-sm overflow-hidden">
         <div class="border-bottom px-2 py-1 fs-4 d-flex align-items-center bg-light-two">
             <div>{view.display_name || view.name}</div>

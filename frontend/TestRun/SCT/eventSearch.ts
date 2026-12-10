@@ -1,25 +1,10 @@
-import uFuzzy from "@leeoniya/ufuzzy";
+import { fuzzyRank } from "../../Common/fuzzyRank";
 import type { SCTEvent } from "./SctEvents.svelte";
 
-const PERMUTED_TERMS = 3;
 const CONTENT_QUERY_WORDS = 256;
 
-const fuzzy = new uFuzzy({ intraMode: 1 });
-
-const rankInOrder = function (events: SCTEvent[], query: string): SCTEvent[] {
-    const [indexes, info, order] = fuzzy.search(events.map((event) => event.message), query, 0, Infinity);
-    if (info && order) return order.map((position) => events[info.idx[position]]);
-    return (indexes ?? []).map((index) => events[index]);
-};
-
 export const rankEvents = function (events: SCTEvent[], query: string): SCTEvent[] | null {
-    if (fuzzy.split(query).length === 0) return null;
-    const [indexes, info, order] = fuzzy.search(events.map((event) => event.message), query, PERMUTED_TERMS, Infinity);
-    if (info && order) return order.map((position) => events[info.idx[position]]);
-    const matches = (indexes ?? []).map((index) => events[index]);
-    const inOrder = rankInOrder(matches, query);
-    const ranked = new Set(inOrder);
-    return [...inOrder, ...matches.filter((event) => !ranked.has(event))];
+    return fuzzyRank(events, (event) => event.message, query);
 };
 
 const VOLATILE_PATTERNS = [
