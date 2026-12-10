@@ -1,8 +1,26 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { fetchViewForEdit } from "./viewEditing";
+import { canEditView, fetchViewForEdit } from "./viewEditing";
 
 afterEach(() => {
     vi.unstubAllGlobals();
+});
+
+describe("canEditView", () => {
+    it("lets the owner edit the view", () => {
+        expect(canEditView({ user_id: "u1" }, { id: "u1", roles: ["ROLE_USER"] })).toBe(true);
+    });
+
+    it("lets an admin edit a view of another user", () => {
+        expect(canEditView({ user_id: "u2" }, { id: "u1", roles: ["ROLE_USER", "ROLE_ADMIN"] })).toBe(true);
+    });
+
+    it("refuses a plain user on a view of another user", () => {
+        expect(canEditView({ user_id: "u2" }, { id: "u1", roles: ["ROLE_USER", "ROLE_MANAGER"] })).toBe(false);
+    });
+
+    it("refuses an anonymous user on a view without an owner", () => {
+        expect(canEditView({ user_id: "" }, {})).toBe(false);
+    });
 });
 
 describe("fetchViewForEdit", () => {

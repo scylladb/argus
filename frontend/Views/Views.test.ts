@@ -1,11 +1,28 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { render, screen, cleanup, fireEvent } from "@testing-library/svelte";
+import { render, screen, cleanup, fireEvent, within } from "@testing-library/svelte";
 
 vi.hoisted(() => {
-    Object.assign(globalThis, { gArgusCurrentUser: {} });
+    Object.assign(globalThis, { gArgusCurrentUser: { id: "u1", roles: ["ROLE_USER"] } });
 });
 
-import Views from "./Views.svelte";
+import Views, { type View } from "./Views.svelte";
+
+const makeView = (id: string, userId: string): View => ({
+    id,
+    name: `view-${id}`,
+    display_name: `View ${id}`,
+    description: "",
+    user_id: userId,
+    plan_id: "",
+    tests: [],
+    release_ids: [],
+    group_ids: [],
+    created: "2026-12-01T00:00:00Z",
+    last_updated: "2026-12-01T00:00:00Z",
+    widget_settings: "[]",
+});
+
+const viewRow = (displayName: string) => screen.getByText(displayName).parentElement as HTMLElement;
 
 const TAB_KEY = "viewsCurrentTab";
 
@@ -16,6 +33,7 @@ const isListShown = (emptyText: string) => !screen.getByText(emptyText).parentEl
 afterEach(() => {
     cleanup();
     window.localStorage.clear();
+    vi.unstubAllGlobals();
 });
 
 describe("Views.svelte", () => {
@@ -48,5 +66,29 @@ describe("Views.svelte", () => {
         expect(isListShown("No favorite views.")).toBe(true);
         expect(isListShown("No automatic views.")).toBe(false);
         expect(window.localStorage.getItem(TAB_KEY)).toBe("2");
+    });
+
+    it("shows Edit only on the views the user owns", () => {
+        window.localStorage.setItem(TAB_KEY, "1");
+        render(Views, { props: { views: [makeView("a", "u1"), makeView("b", "u2")] } });
+
+        expect(within(viewRow("View a")).queryByRole("button", { name: "Edit view" })).not.toBeNull();
+        expect(within(viewRow("View b")).queryByRole("button", { name: "Edit view" })).toBeNull();
+    });
+
+    it("opens the editor filled with the view", async () => {
+        window.localStorage.setItem(TAB_KEY, "1");
+        const view = makeView("a", "u1");
+        const fetchMock = vi.fn().mockResolvedValue({
+            json: () => Promise.resolve({ status: "ok", response: { ...view, items: [] } }),
+        });
+        vi.stubGlobal("fetch", fetchMock);
+        render(Views, { props: { views: [view] } });
+
+        await fireEvent.click(within(viewRow("View a")).getByRole("button", { name: "Edit view" }));
+
+        const dialog = await screen.findByRole("dialog", { name: "Editing View a" });
+        expect(fetchMock).toHaveBeenCalledWith("/api/v1/views/a/resolve");
+        expect((within(dialog).getByPlaceholderText("Display name") as HTMLInputElement).value).toBe("View a");
     });
 });
