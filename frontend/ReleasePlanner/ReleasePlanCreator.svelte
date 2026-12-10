@@ -351,7 +351,10 @@
             if (json.status != "ok") {
                 throw json;
             }
-            views = json.response.filter(v => !v.archived || v.id == plan.view_id);
+            views = json.response.filter(v => !v.archived || (mode == "edit" && v.id == plan.view_id));
+            if (mode == "createFrom" && json.response.some(v => v.archived && v.id == plan.view_id)) {
+                plan.view_id = null;
+            }
             return views;
 
         } catch (error) {

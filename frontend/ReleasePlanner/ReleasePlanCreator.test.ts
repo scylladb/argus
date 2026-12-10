@@ -178,6 +178,17 @@ describe("ReleasePlanCreator view picker", () => {
         expect(picker.textContent).not.toContain("Old view");
     });
 
+    it("does not give a plan created from another one its archived view", async () => {
+        render(ReleasePlanCreator, { props: { release: RELEASE, mode: "createFrom", plan: { ...plan(), view_id: "v2" } } });
+        await screen.findByLabelText("New label for test-one");
+
+        expect((await openViewPicker()).textContent).not.toContain("Old view");
+        await fireEvent.click(screen.getByRole("button", { name: "Create" }));
+
+        await waitFor(() => expect(sentBody("/api/v1/planning/plan/create")).toBeDefined());
+        expect(sentBody("/api/v1/planning/plan/create").view_id).toBeNull();
+    });
+
     it("keeps the plan's own view when it is archived", async () => {
         render(ReleasePlanCreator, { props: { release: RELEASE, mode: "edit", plan: { ...plan(), view_id: "v2" } } });
 

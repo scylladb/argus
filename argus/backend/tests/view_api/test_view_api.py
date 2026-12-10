@@ -1,3 +1,4 @@
+from contextlib import contextmanager
 from datetime import UTC, datetime
 import json
 import time
@@ -395,13 +396,14 @@ def test_view_resolve_for_edit_names_the_group_of_a_test(api_client, view_name, 
     assert item["release"] == (release.pretty_name or release.name)
 
 
-@pytest.fixture
-def other_user_identity():
+@contextmanager
+def _acting_as_another_user(roles):
     previous_id, previous_roles = g.user.id, list(g.user.roles)
-    g.user.id = uuid.uuid4()
-    g.user.roles = ["ROLE_USER"]
-    yield
-    g.user.id, g.user.roles = previous_id, previous_roles
+    g.user.id, g.user.roles = uuid.uuid4(), roles
+    try:
+        yield
+    finally:
+        g.user.id, g.user.roles = previous_id, previous_roles
 
 
 def _set_archived(api_client, view_id, archived):
@@ -451,14 +453,26 @@ def test_updating_an_archived_view_keeps_it_archived(api_client, view_name):
     assert fetched["archived"] is True
 
 
-def test_archiving_another_users_view_is_refused(api_client, view_name, request):
+def test_archiving_another_users_view_is_refused(api_client, view_name):
     view_id = _create_view(api_client, view_name)["response"]["id"]
-    request.getfixturevalue("other_user_identity")
 
-    res = _set_archived(api_client, view_id, True)
+    with _acting_as_another_user(["ROLE_USER"]):
+        res = _set_archived(api_client, view_id, True)
 
     assert res["status"] == "error"
     assert res["response"]["exception"] == "UserViewException"
+    fetched = api_client.get(f"/api/v1/views/get?viewId={view_id}").json()["response"]
+    assert fetched["archived"] is False
+
+
+def test_an_admin_archives_another_users_view(api_client, view_name):
+    view_id = _create_view(api_client, view_name)["response"]["id"]
+
+    with _acting_as_another_user(["ROLE_USER", "ROLE_ADMIN"]):
+        res = _set_archived(api_client, view_id, True)
+
+    assert res["status"] == "ok"
+    assert res["response"]["archived"] is True
 
 
 def test_archiving_an_unknown_view_errors(api_client):

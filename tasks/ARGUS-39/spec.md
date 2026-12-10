@@ -34,7 +34,7 @@ flowchart LR
 |---|---|
 | `/views`, Automatic, User-Generated and Favorite tabs | Hidden |
 | `/views`, Archived tab | Listed, with an Unarchive button |
-| Release plan creator, "Existing view" picker | Hidden, unless it is the plan's own view |
+| Release plan creator, "Existing view" picker | Hidden, except the view of the plan being edited |
 | Admin Panel, Views | Listed, with an "Archived" badge |
 | View dashboard `/view/<name>` | Opens, with an "Archived" badge |
 | Widgets, stats, chat, planner and other single-view reads | Unchanged |
@@ -104,3 +104,5 @@ class UserViewService:
   refresh of the view's test list. (spec)
 - The plan picker keeps the plan's own view when it is archived, so
   editing the plan does not show an empty view. (build)
+- A plan created from another plan does not take that plan's archived view.
+  It gets a new view, as a new plan does. (review)
