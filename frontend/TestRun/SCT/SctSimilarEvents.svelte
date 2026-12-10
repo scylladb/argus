@@ -13,14 +13,12 @@
 </script>
 
 <script lang="ts">
-    import { faCheckCircle, faDotCircle, faExclamationTriangle, faPlus } from "@fortawesome/free-solid-svg-icons";
+    import { faExclamationTriangle } from "@fortawesome/free-solid-svg-icons";
     import Fa from "svelte-fa";
     import { sendMessage } from "../../Stores/AlertStore";
     import ModalWindow from "../../Common/ModalWindow.svelte";
-    import { timestampToISODate } from "../../Common/DateUtils";
-    import IssueBadge from "../../Common/IssueBadge.svelte";
-    import { getUrl } from "../../Common/IssueTypes";
-    import { runUrl } from "../../Common/RunUtils";
+    import SimilarEventsList from "./SimilarEventsList.svelte";
+    import { rankEvents, type RankedSimilarEvent } from "./similarEventsListing";
 
     interface Props {
         event: SCTEvent;
@@ -30,7 +28,7 @@
 
     let { event, runId, issueAttach }: Props = $props();
     let showModal = $state(false);
-    let similarEvents: SimilarEventExtended[] = $state([]);
+    let similarEvents: RankedSimilarEvent[] = $state([]);
     let originalSimilarEventsCount = $state(0);
     let loadingSimilars = $state(false);
     let fetchingRunInfo = $state(false);
@@ -56,7 +54,7 @@
 
             const data = await response.json();
             if (data.status === "ok") {
-                similarEvents = data.response || [];
+                similarEvents = rankEvents(data.response || []);
                 originalSimilarEventsCount = similarEvents.length;
                 // Fetch run info for all similar events
                 if (similarEvents.length > 0) {
@@ -174,76 +172,8 @@
                     <p class="small">This event doesn't have any similar patterns in other test runs.</p>
                 </div>
             {:else}
-                <div class="table-responsive">
-                    <table class="table table-striped table-hover">
-                        <thead>
-                            <tr>
-                                <th>Build ID</th>
-                                <th>Start Time</th>
-                                <th>Version</th>
-                                <th>Issues</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {#each similarEvents as similarEvent}
-                                <tr>
-                                    <td>
-                                        <a
-                                            href={runUrl(similarEvent.build_job, similarEvent.build_number)}
-                                            target="_blank"
-                                            title={similarEvent.run_id}
-                                        >
-                                            {#if similarEvent.build_id}
-                                                {similarEvent.build_id}
-                                            {:else}
-                                                {similarEvent.run_id.slice(0, 8)}...
-                                            {/if}
-                                        </a>
-                                    </td>
-                                    <td class="date-column">
-                                        {#if similarEvent.start_time}
-                                            {timestampToISODate(similarEvent.start_time)}
-                                        {:else}
-                                            -
-                                        {/if}
-                                    </td>
-                                    <td>
-                                        {#if similarEvent.version}
-                                            <span class="badge bg-secondary">{similarEvent.version}</span>
-                                        {:else}
-                                            -
-                                        {/if}
-                                    </td>
-                                    <td>
-                                        {#if similarEvent.issues && similarEvent.issues.length > 0}
-                                            {#each similarEvent.issues as issue}
-                                                <div class="mb-1 d-flex align-items-center">
-                                                        <button
-                                                            class="btn btn-sm btn-primary me-2"
-                                                            title="Add this issue to the current run"
-                                                            onclick={() => issueAttach?.(getUrl(issue))}
-                                                        >
-                                                            <Fa icon={faPlus}/>
-                                                        </button>
-                                                        <IssueBadge {issue} />
-                                                </div>
-                                            {/each}
-                                        {:else}
-                                            <span class="text-muted small">No issues</span>
-                                        {/if}
-                                    </td>
-                                </tr>
-                            {/each}
-                        </tbody>
-                    </table>
-                </div>
+                <SimilarEventsList events={similarEvents} {issueAttach} />
             {/if}
         {/snippet}
     </ModalWindow>
 {/if}
-
-<style>
-    .date-column {
-        white-space: nowrap;
-    }
-</style>
