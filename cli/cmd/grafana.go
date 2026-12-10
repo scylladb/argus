@@ -181,7 +181,7 @@ var grafanaGraphCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		name := fmt.Sprintf("grafana-%s-graph-%d.png", promShort(runID), time.Now().Unix())
+		name := fmt.Sprintf("grafana-%s-graph-%s.png", promShort(runID), strings.TrimPrefix(dash.UID, grafana.AdhocUIDPrefix))
 		return renderGrafanaPanel(cmd, client, runID, dash, dash.Panels[0], nil, name)
 	},
 }
@@ -380,7 +380,7 @@ func grafanaRunArgs(name, network, renderer, token, runDir string) []string {
 	return []string{
 		"run", "-d", "--name", name, "--network", network,
 		"-e", "GF_AUTH_ANONYMOUS_ENABLED=true",
-		"-e", "GF_AUTH_ANONYMOUS_ORG_ROLE=Admin",
+		"-e", "GF_AUTH_ANONYMOUS_ORG_ROLE=Editor",
 		"-e", "GF_AUTH_DISABLE_LOGIN_FORM=true",
 		"-e", "GF_ANALYTICS_REPORTING_ENABLED=false",
 		"-e", "GF_ANALYTICS_CHECK_FOR_UPDATES=false",
@@ -414,7 +414,8 @@ func startGrafana(cmd *cobra.Command, runID string) (string, error) {
 	}
 	short := promShort(runID)
 	name := grafanaPrefix + short
-	if containerExists(ctx, engine, name) {
+	renderer := grafanaRendererPrefix + short
+	if containerExists(ctx, engine, name) && checkContainerRunning(ctx, engine, renderer) == nil {
 		return awaitGrafana(ctx, engine, name)
 	}
 
@@ -428,21 +429,62 @@ func startGrafana(cmd *cobra.Command, runID string) (string, error) {
 	if err := writeGrafanaProvisioning(runDir); err != nil {
 		return "", err
 	}
+	token, err := grafanaToken(runDir)
+	if err != nil {
+		return "", err
+	}
 
-	removeGrafanaContainers(ctx, engine, short)
 	network := runNetPrefix + short
-	renderer := grafanaRendererPrefix + short
-	token := rand.Text()
-	for _, args := range [][]string{
-		rendererRunArgs(renderer, network, token),
-		grafanaRunArgs(name, network, renderer, token, runDir),
+	for _, c := range []struct {
+		name string
+		args []string
+	}{
+		{renderer, rendererRunArgs(renderer, network, token)},
+		{name, grafanaRunArgs(name, network, renderer, token, runDir)},
 	} {
-		if out, err := exec.CommandContext(ctx, engine, args...).CombinedOutput(); err != nil {
+		if containerExists(ctx, engine, c.name) {
+			if checkContainerRunning(ctx, engine, c.name) == nil {
+				continue
+			}
+			_ = exec.CommandContext(ctx, engine, "rm", "-f", c.name).Run()
+		}
+		out, err := exec.CommandContext(ctx, engine, c.args...).CombinedOutput()
+		if err != nil && !containerExists(ctx, engine, c.name) {
 			removeGrafanaContainers(context.WithoutCancel(ctx), engine, short)
-			return "", fmt.Errorf("%s run %s failed: %w\n%s", engine, args[3], err, out)
+			return "", fmt.Errorf("%s run %s failed: %w\n%s", engine, c.name, err, out)
 		}
 	}
 	return awaitGrafana(ctx, engine, name)
+}
+
+// grafanaToken returns the token that the run's Grafana and renderer share.
+// The first start of the run creates it, and every later start, concurrent
+// ones included, reads the same token.
+func grafanaToken(runDir string) (string, error) {
+	path := filepath.Join(runDir, "grafana", "renderer-token")
+	if data, err := os.ReadFile(path); err == nil {
+		return string(data), nil
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), "renderer-token-*")
+	if err != nil {
+		return "", fmt.Errorf("writing the renderer token: %w", err)
+	}
+	defer func() { _ = os.Remove(tmp.Name()) }()
+	if _, err := tmp.WriteString(rand.Text()); err != nil {
+		_ = tmp.Close()
+		return "", fmt.Errorf("writing the renderer token: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return "", fmt.Errorf("writing the renderer token: %w", err)
+	}
+	if err := os.Link(tmp.Name(), path); err != nil && !errors.Is(err, os.ErrExist) {
+		return "", fmt.Errorf("writing the renderer token: %w", err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("reading the renderer token: %w", err)
+	}
+	return string(data), nil
 }
 
 // awaitGrafana returns the host port of the Grafana container name once it
@@ -501,7 +543,7 @@ func removeAllGrafanaContainers(ctx context.Context, engine string) {
 	for _, prefix := range []string{grafanaPrefix, grafanaRendererPrefix} {
 		out, err := exec.CommandContext(ctx, engine, "ps", "-a", "--filter", "name="+prefix, "--format", "{{.Names}}").Output()
 		if err == nil {
-			names = append(names, strings.Fields(string(out))...)
+			names = append(names, withPrefix(out, prefix)...)
 		}
 	}
 	if len(names) > 0 {
@@ -517,9 +559,21 @@ func removeAllRunStacks(ctx context.Context, engine string) {
 	if err != nil {
 		return
 	}
-	for _, network := range strings.Fields(string(out)) {
+	for _, network := range withPrefix(out, runNetPrefix) {
 		_ = exec.CommandContext(ctx, engine, "network", "rm", network).Run()
 	}
+}
+
+// withPrefix returns the names in the output of a ps or network ls that start
+// with prefix. The name filter of the engines matches anywhere in a name.
+func withPrefix(out []byte, prefix string) []string {
+	var names []string
+	for _, name := range strings.Fields(string(out)) {
+		if strings.HasPrefix(name, prefix) {
+			names = append(names, name)
+		}
+	}
+	return names
 }
 
 func addGrafanaImageFlags(c *cobra.Command) {

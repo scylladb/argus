@@ -199,6 +199,39 @@ func TestGrafanaStart_ReusesARunningGrafana(t *testing.T) {
 	assert.Equal(t, runs, strings.Count(engineLog(t, state), " run -d "))
 }
 
+// envValue returns the value of `-e name=value` on every engine log line
+// that runs container.
+func envValue(t *testing.T, log, container, name string) []string {
+	t.Helper()
+	var values []string
+	for line := range strings.Lines(log) {
+		if !strings.Contains(line, "--name "+container+" ") {
+			continue
+		}
+		_, rest, ok := strings.Cut(line, "-e "+name+"=")
+		require.True(t, ok, line)
+		values = append(values, strings.Fields(rest)[0])
+	}
+	return values
+}
+
+func TestGrafanaStart_ReplacesADeadRendererWithTheSameToken(t *testing.T) {
+	ctx, state, _ := promCmdEnvWith(t, map[string]string{grafanaTestStack: grafanaStack(t)})
+	newFakeGrafana(t)
+	_, _, err := runGrafanaCmd(t, ctx, grafanaStartCmd, startFlags, "--run-id", promTestRunID)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(state, "x", "argus-grender-1e72eebe"), nil, 0o644))
+
+	_, _, err = runGrafanaCmd(t, ctx, grafanaStartCmd, startFlags, "--run-id", promTestRunID)
+
+	require.NoError(t, err)
+	log := engineLog(t, state)
+	renderers := envValue(t, log, "argus-grender-1e72eebe", "AUTH_TOKEN")
+	require.Len(t, renderers, 2)
+	assert.Equal(t, renderers[0], renderers[1])
+	assert.Equal(t, []string{renderers[0]}, envValue(t, log, "argus-grafana-1e72eebe", "GF_RENDERING_RENDERER_TOKEN"))
+}
+
 func TestGrafanaStop_KeepsPrometheus(t *testing.T) {
 	ctx, state, _ := promCmdEnvWith(t, map[string]string{grafanaTestStack: grafanaStack(t)})
 	newFakeGrafana(t)
@@ -228,7 +261,7 @@ func TestPromStop_RemovesTheGrafanaSide(t *testing.T) {
 
 func TestPromStopAll_SweepsGrafanaLeftovers(t *testing.T) {
 	ctx, state, _ := promCmdEnv(t)
-	for _, f := range []string{"c/argus-grafana-deadbeef", "c/argus-grender-deadbeef", "n/argus-mon-deadbeef"} {
+	for _, f := range []string{"c/argus-grafana-deadbeef", "c/argus-grender-deadbeef", "n/argus-mon-deadbeef", "n/my-argus-mon-x"} {
 		require.NoError(t, os.MkdirAll(filepath.Dir(filepath.Join(state, f)), 0o755))
 		require.NoError(t, os.WriteFile(filepath.Join(state, f), nil, 0o644))
 	}
@@ -238,6 +271,7 @@ func TestPromStopAll_SweepsGrafanaLeftovers(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, engineContainers(t, state))
 	assert.NoFileExists(t, filepath.Join(state, "n", "argus-mon-deadbeef"))
+	assert.FileExists(t, filepath.Join(state, "n", "my-argus-mon-x"))
 }
 
 func TestGrafanaScreenshot_WritesThePanelOverTheRun(t *testing.T) {

@@ -20,6 +20,10 @@ const (
 	stackSuffix = ".tar.gz"
 )
 
+// maxDashboardSize bounds a dashboard file read from an archive. Generated
+// dashboards stay under a few MB.
+var maxDashboardSize int64 = 64 << 20
+
 // Panel is a panel of a dashboard. A row keeps its children in Panels while
 // it is collapsed.
 type Panel struct {
@@ -84,7 +88,10 @@ func ExtractDashboards(r io.Reader, version, dest string) (int, error) {
 			(!strings.HasSuffix(dir, verDir) && !strings.HasSuffix(dir, "/sct_monitoring_addons")) {
 			continue
 		}
-		raw, err := io.ReadAll(tr)
+		if hdr.Size > maxDashboardSize {
+			continue
+		}
+		raw, err := io.ReadAll(io.LimitReader(tr, maxDashboardSize))
 		if err != nil {
 			return written, fmt.Errorf("reading %s: %w", hdr.Name, err)
 		}

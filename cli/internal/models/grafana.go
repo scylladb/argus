@@ -17,8 +17,9 @@ type GrafanaImage struct {
 	To        string `json:"to"`
 }
 
-// Window returns the time range of the run. A run without an end time ends
-// at now. A time without a zone is UTC.
+// Window returns the time range of the run. A run that has not ended, whose
+// end time is empty or the Unix epoch, ends at now. A time without a zone is
+// UTC.
 func (b RunBase) Window(now time.Time) (time.Time, time.Time, error) {
 	if b.StartTime == "" {
 		return time.Time{}, time.Time{}, errors.New("the run has no start time")
@@ -33,6 +34,9 @@ func (b RunBase) Window(now time.Time) (time.Time, time.Time, error) {
 	end, err := parseRunTime(b.EndTime)
 	if err != nil {
 		return time.Time{}, time.Time{}, err
+	}
+	if !end.After(start) {
+		return start, now, nil
 	}
 	return start, end, nil
 }

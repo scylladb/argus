@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -84,18 +85,18 @@ func TestPutAdhoc_SendsTheQueryAsAJSONString(t *testing.T) {
 		assert.Equal(t, http.MethodPost, r.Method)
 		assert.Equal(t, "/api/dashboards/db", r.URL.Path)
 		assert.NoError(t, json.NewDecoder(r.Body).Decode(&body))
-		_, _ = io.WriteString(w, `{"uid": "argus-adhoc", "slug": "argus-adhoc", "status": "success"}`)
+		_, _ = io.WriteString(w, `{"uid": "`+body.Dashboard.UID+`", "slug": "argus-adhoc", "status": "success"}`)
 	})
 
 	dash, err := c.PutAdhoc(context.Background(), AdhocPanel{Query: query, Title: "Requests", Unit: "ops", Legend: "{{instance}}"})
 
 	require.NoError(t, err)
-	assert.Equal(t, "argus-adhoc", dash.UID)
+	assert.True(t, strings.HasPrefix(dash.UID, AdhocUIDPrefix), dash.UID)
+	assert.Equal(t, body.Dashboard.UID, dash.UID)
 	assert.Equal(t, "argus-adhoc", dash.Slug)
 	require.Len(t, dash.Panels, 1)
 	assert.Equal(t, 1, dash.Panels[0].ID)
 	assert.True(t, body.Overwrite)
-	assert.Equal(t, "argus-adhoc", body.Dashboard.UID)
 	require.Len(t, body.Dashboard.Panels, 1)
 	p := body.Dashboard.Panels[0]
 	assert.Equal(t, "timeseries", p.Type)
@@ -104,6 +105,29 @@ func TestPutAdhoc_SendsTheQueryAsAJSONString(t *testing.T) {
 	require.Len(t, p.Targets, 1)
 	assert.Equal(t, query, p.Targets[0].Expr)
 	assert.Equal(t, "{{instance}}", p.Targets[0].LegendFormat)
+}
+
+func TestPutAdhoc_GivesEachGraphItsOwnDashboard(t *testing.T) {
+	var uids []string
+	c := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Dashboard struct {
+				UID string `json:"uid"`
+			} `json:"dashboard"`
+		}
+		assert.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+		uids = append(uids, body.Dashboard.UID)
+		_, _ = io.WriteString(w, `{"uid": "`+body.Dashboard.UID+`", "slug": "s"}`)
+	})
+
+	for range 2 {
+		_, err := c.PutAdhoc(context.Background(), AdhocPanel{Query: "up"})
+		require.NoError(t, err)
+	}
+
+	require.Len(t, uids, 2)
+	assert.NotEqual(t, uids[0], uids[1])
+	assert.LessOrEqual(t, len(uids[0]), 40)
 }
 
 func TestRenderURL_CarriesEveryParameter(t *testing.T) {

@@ -3,6 +3,7 @@ package grafana
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,8 +17,9 @@ import (
 	"time"
 )
 
-// AdhocUID is the uid of the one-panel dashboard that PutAdhoc writes.
-const AdhocUID = "argus-adhoc"
+// AdhocUIDPrefix starts the uid of each one-panel dashboard that PutAdhoc
+// writes.
+const AdhocUIDPrefix = "argus-adhoc-"
 
 // Client talks to a local Grafana that grants anonymous Admin access.
 type Client struct {
@@ -98,8 +100,8 @@ func (c *Client) FindDashboard(ctx context.Context, title string) (Dashboard, er
 	return Dashboard{}, fmt.Errorf("no dashboard title contains %q", title)
 }
 
-// PutAdhoc writes the one-panel dashboard of p, replacing the last one, and
-// returns it. Its panel has the id 1.
+// PutAdhoc writes a new one-panel dashboard of p and returns it. Its panel has
+// the id 1.
 func (c *Client) PutAdhoc(ctx context.Context, p AdhocPanel) (Dashboard, error) {
 	type target struct {
 		RefID        string `json:"refId"`
@@ -124,7 +126,7 @@ func (c *Client) PutAdhoc(ctx context.Context, p AdhocPanel) (Dashboard, error) 
 	}
 	body, err := json.Marshal(map[string]any{
 		"dashboard": map[string]any{
-			"uid":           AdhocUID,
+			"uid":           AdhocUIDPrefix + strings.ToLower(rand.Text()[:12]),
 			"title":         "argus adhoc",
 			"schemaVersion": 39,
 			"panels":        []any{panel},

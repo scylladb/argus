@@ -39,8 +39,9 @@ flowchart LR
 ```
 
 - **Prometheus** start creates the run network and runs Prometheus on it under the alias `prometheus`. A running container cannot join a network later on rootless Podman, whose default network mode is `pasta`. So the network lives with Prometheus, and `grafana stop` leaves it.
-- **Grafana** takes its datasource and dashboards from read-only provisioning mounts and keeps its own database inside the container. It has anonymous Admin access and publishes on loopback only.
-- **The renderer** has no published port. Only Grafana calls it. Each start gives the two a fresh random token (`GF_RENDERING_RENDERER_TOKEN`, `AUTH_TOKEN`), because Grafana refuses to start with the default one.
+- **Grafana** takes its datasource and dashboards from read-only provisioning mounts and keeps its own database inside the container. It grants anonymous Editor access, enough to save a graph dashboard, and publishes on loopback only.
+- **The renderer** has no published port. Only Grafana calls it. The two share a random token (`GF_RENDERING_RENDERER_TOKEN`, `AUTH_TOKEN`), because Grafana refuses to start with the default one. The first start of the run writes it to the run directory, so a concurrent start and a replaced renderer use the same token.
+- **A start** reuses every container that runs, replaces one that exited, and accepts a name conflict when a concurrent start of the same run created the container first.
 - **Prometheus start** also extracts the dashboards from the monitor-set archive, which it already unpacks, into the run's data directory. They live and expire with that directory.
 
 A screenshot, from a cold start:
@@ -70,8 +71,9 @@ sequenceDiagram
     C-->>U: file path
 ```
 
-`graph` replaces the two lookups with one `POST /api/dashboards/db` of the
-ad-hoc dashboard. `grafana start` stops after the containers and prints the
+`graph` replaces the two lookups with one `POST /api/dashboards/db` of a new
+ad-hoc dashboard, `argus-adhoc-<random>`, so concurrent graphs never share
+one. `grafana start` stops after the containers and prints the
 Grafana URL.
 
 Naming a run:
@@ -98,7 +100,8 @@ panel goes to stderr with its id and title.
 | Grafana's `/api/health` is not 200 within 2 min | Fail with the tail of the Grafana container log, and remove the Grafana containers |
 | The run's Prometheus runs but its data dir has no dashboards (started by an older CLI, so not on the run network) | Every `grafana` command fails: stop and start Prometheus again |
 | Prometheus stops (`stop`, `stop --all`, the one-hour prune), or its start fails | The run's Grafana, renderer and network go with it |
-| The run has no `end_time` | The range ends now |
+| The run has not ended: Argus sends `end_time` as the Unix epoch | The range ends now |
+| The renderer exited while Grafana runs | The next command starts a new renderer with the run's token |
 
 ## Contracts
 
@@ -138,7 +141,7 @@ argus prometheus stop    <run> | --all               # also removes the run's Gr
 `<t>` is Unix seconds, RFC 3339 or `YYYY-MM-DD`, the formats `argus run
 events` takes. The default `-o` is
 `./grafana-<run8>-<dashboard slug>-<panel slug>.png`, and
-`./grafana-<run8>-graph-<unix time>.png` for `graph`. An existing file is
+`./grafana-<run8>-graph-<random>.png` for `graph`, from its dashboard uid. An existing file is
 overwritten. The command prints this value, as a key and value table in text
 mode:
 
@@ -237,4 +240,6 @@ type RenderRequest struct {
 - The Grafana side has no TTL of its own. It lives and dies with the run's Prometheus. (spec)
 - Prometheus start creates the run network, instead of Grafana start connecting a running Prometheus to it, because rootless Podman cannot connect a `pasta` container. (build)
 - Time flags take the formats of `argus run events`, so the CLI has one time syntax. (build)
+- Anonymous Grafana access is Editor, not Admin, so a local user cannot add a data source through it. (review)
+- The renderer token lives in the run directory, not in each start, so concurrent starts agree on it. (review)
 - Grafana keeps no data on the host, so its database never outlives the container and never belongs to another user. (spec)

@@ -30,6 +30,16 @@ func TestRunBaseWindow_EndsNowWithoutAnEndTime(t *testing.T) {
 	assert.Equal(t, now, end)
 }
 
+func TestRunBaseWindow_EndsNowWhileTheEndTimeIsTheEpoch(t *testing.T) {
+	now := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	run := models.RunBase{StartTime: "2026-09-30T22:10:44.000Z", EndTime: "1970-01-01T00:00:00.000Z"}
+
+	_, end, err := run.Window(now)
+
+	require.NoError(t, err)
+	assert.Equal(t, now, end)
+}
+
 func TestRunBaseWindow_RefusesARunWithoutAStartTime(t *testing.T) {
 	_, _, err := models.RunBase{}.Window(time.Now())
 

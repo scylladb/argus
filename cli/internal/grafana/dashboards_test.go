@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -111,6 +112,22 @@ func TestExtractDashboards_SuffixesADuplicateName(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 2, n)
 	assert.ElementsMatch(t, []string{"dash.json", "dash-2.json"}, dirNames(t, dest))
+}
+
+func TestExtractDashboards_SkipsAnOversizedFile(t *testing.T) {
+	maxDashboardSize = int64(len(dashJSON))
+	t.Cleanup(func() { maxDashboardSize = 64 << 20 })
+	dest := filepath.Join(t.TempDir(), "dashboards")
+	archive := tarGz(t, map[string]string{
+		"a/sct_monitoring_addons/small.json": dashJSON,
+		"a/sct_monitoring_addons/large.json": dashJSON + strings.Repeat(" ", 10),
+	})
+
+	n, err := ExtractDashboards(archive, "2026.1", dest)
+
+	require.NoError(t, err)
+	assert.Equal(t, 1, n)
+	assert.Equal(t, []string{"small.json"}, dirNames(t, dest))
 }
 
 func TestExtractDashboards_RefusesAStreamThatIsNotGzip(t *testing.T) {

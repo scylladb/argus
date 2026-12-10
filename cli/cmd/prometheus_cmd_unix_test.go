@@ -31,7 +31,8 @@ import (
 // honours --filter name=<regexp> in ps and network ls. These variables
 // change its answers:
 //   - FAKE_ENGINE_RUN_FAILS: `run` fails.
-//   - FAKE_ENGINE_EXITED: the containers report exited.
+//   - FAKE_ENGINE_EXITED: the containers report exited. A file
+//     $FAKE_ENGINE_STATE/x/<name> makes that one container report exited.
 //   - FAKE_ENGINE_INSPECT_FAILS: `inspect` fails.
 //   - FAKE_ENGINE_RM_FAILS: `rm` fails.
 //   - FAKE_ENGINE_PORT: `port <name> 9090/tcp` prints this port.
@@ -40,7 +41,7 @@ import (
 //     fails as it does on Docker.
 const fakeEngine = `#!/bin/sh
 S="$FAKE_ENGINE_STATE"
-mkdir -p "$S/c" "$S/n"
+mkdir -p "$S/c" "$S/n" "$S/x"
 echo "${0##*/} $@" >> "$S/log"
 list() {
   dir=$1; shift; pat=""
@@ -56,13 +57,14 @@ case "$1" in
         echo true; exit 0;;
   ps) shift; list "$S/c" "$@"; exit 0;;
   run) [ -n "$FAKE_ENGINE_RUN_FAILS" ] && { echo "run failed" >&2; exit 125; }
-       touch "$S/c/$4"; exit 0;;
+       touch "$S/c/$4"; rm -f "$S/x/$4"; exit 0;;
   port) case "$3" in
           3000/tcp) echo "127.0.0.1:$FAKE_ENGINE_GRAFANA_PORT";;
           *) echo "127.0.0.1:$FAKE_ENGINE_PORT";;
         esac; exit 0;;
   inspect) [ -n "$FAKE_ENGINE_INSPECT_FAILS" ] && { echo "inspect failed" >&2; exit 1; }
-           [ -n "$FAKE_ENGINE_EXITED" ] && echo false || echo true; exit 0;;
+           [ -f "$S/c/$4" ] || { echo "no such container" >&2; exit 1; }
+           { [ -n "$FAKE_ENGINE_EXITED" ] || [ -f "$S/x/$4" ]; } && echo false || echo true; exit 0;;
   rm) [ -n "$FAKE_ENGINE_RM_FAILS" ] && { echo "rm failed" >&2; exit 1; }
       shift; for n in "$@"; do [ "$n" = -f ] || rm -f "$S/c/$n"; done; exit 0;;
   network) case "$2" in
